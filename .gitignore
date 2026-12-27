@@ -1,0 +1,26 @@
+# Private notes and guides: kept on this computer only
+docs/
+*.md
+!README.md
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+
+# Python: can be rebuilt
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node.js: can be rebuilt
+node_modules/
+.next/
+
+# Editor and system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
