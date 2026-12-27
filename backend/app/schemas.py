@@ -38,3 +38,20 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     email: str
     created_at: datetime
+
+
+class DocumentResponse(BaseModel):
+    """What an owner sees. The file's location in storage stays private."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    paper_id: uuid.UUID | None
+    title: str
+    status: str
+    created_at: datetime
+
+
+class DocumentList(BaseModel):
+    items: list[DocumentResponse]
+    total: int

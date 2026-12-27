@@ -3,9 +3,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.auth import router as auth_router
+from app.documents import router as documents_router
 
 app = FastAPI(title="PaperMotion API")
 app.include_router(auth_router)
+app.include_router(documents_router)
 
 
 @app.exception_handler(RequestValidationError)

@@ -29,6 +29,28 @@ def get_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depend
     return credentials.credentials
 
 
+def get_current_user(
+    token: Annotated[str, Depends(get_token)], db: Annotated[Session, Depends(get_db)]
+) -> User:
+    """Find who is asking. Every private route depends on this."""
+    user = db.scalar(
+        select(User)
+        .join(UserSession, UserSession.user_id == User.id)
+        .where(UserSession.token_hash == hash_token(token), UserSession.expires_at > datetime.now(UTC))
+    )
+    if user is None:
+        raise unauthorized("Invalid or expired token")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+@router.get("/me", response_model=UserResponse)
+def me(user: CurrentUser):
+    return user
+
+
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(data: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
     user = User(email=data.email, password_hash=hash_password(data.password))
