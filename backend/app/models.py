@@ -40,6 +40,16 @@ class User(CommonColumns, Base):
     )
 
 
+class UserSession(CommonColumns, Base):
+    """One sign-in. Deleting the row signs that device out."""
+
+    __tablename__ = "sessions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Paper(CommonColumns, Base):
     """A public arXiv paper. Never put details from a private upload here."""
 
