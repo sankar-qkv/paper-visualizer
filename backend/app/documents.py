@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, BinaryIO
 from urllib.parse import quote
 
@@ -10,15 +11,25 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app import storage
+from app import embeddings, storage, vectors
 from app.auth import CurrentUser
 from app.database import get_db
-from app.models import Document, Job
+from app.models import Chunk, Document, Job
 from app.pdf import InvalidPdf, check_pdf, clean_title, hash_file
+from app.schemas import (
+    ChunkList,
+    DocumentList,
+    DocumentResponse,
+    DocumentUpdate,
+    SearchHit,
+    SearchRequest,
+)
 from app.worker import queue_parse
-from app.schemas import DocumentList, DocumentResponse, DocumentUpdate
 
 logger = logging.getLogger(__name__)
+
+# A job running for longer than this was probably cut off, so its owner may start it again.
+STUCK_AFTER = timedelta(minutes=10)
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 
@@ -35,6 +46,11 @@ def get_owned_document(
 
 
 OwnedDocument = Annotated[Document, Depends(get_owned_document)]
+
+
+def search_unavailable() -> HTTPException:
+    logger.exception("Search is not available")
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Search is not available. Try again in a minute")
 
 
 def storage_unavailable(action: str) -> HTTPException:
@@ -106,7 +122,7 @@ def save_document(
             owner_id=owner_id,
             document_id=document.id,
             job_type="parse_pdf",
-            idempotency_key=f"parse_pdf:{document.id}",
+            idempotency_key=parse_key(document.id),
         )
         db.add(job)
         db.commit()
@@ -119,6 +135,11 @@ def save_document(
         raise
     queue_parse(job.id)  # only after the commit, so the worker can always find the job
     return document, True
+
+
+def parse_key(document_id: uuid.UUID) -> str:
+    """One document has one reading job, however many times it is asked for."""
+    return f"parse_pdf:{document_id}"
 
 
 def remove_unused_file(key: str) -> None:
@@ -188,13 +209,76 @@ def rename_document(document: OwnedDocument, data: DocumentUpdate, db: Annotated
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
     key = document.storage_key
-    # Prepare the row's removal, remove the file, then make both final.
-    # If storage fails, nothing has changed and the owner can try again.
+    document_id = document.id
+    # Prepare the row's removal, remove the vectors and the file, then make it final.
+    # If something fails, the document is still there and the owner can try again.
     db.delete(document)
     db.flush()
+    try:
+        # Vectors first: they can be made again from the file, but the file cannot be made again.
+        vectors.delete_vectors(document_id)
+    except vectors.VectorsUnavailable:
+        db.rollback()
+        raise search_unavailable() from None
     try:
         storage.delete_file(key)
     except (BotoCoreError, ClientError):
         db.rollback()
         raise storage_unavailable("delete") from None
     db.commit()
+
+
+@router.get("/{document_id}/chunks", response_model=ChunkList)
+def list_chunks(
+    document: OwnedDocument,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    """The pieces this paper was cut into, in reading order."""
+    mine = Chunk.document_id == document.id
+    items = db.scalars(select(Chunk).where(mine).order_by(Chunk.position).limit(limit).offset(offset)).all()
+    return {"items": items, "total": db.scalar(select(func.count()).select_from(Chunk).where(mine))}
+
+
+@router.post("/{document_id}/process", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+def process_document(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
+    """Read the paper again, for example after a failure or when its message was lost."""
+    # Lock the document, so two clicks at once are handled one after the other.
+    document = db.get(Document, document.id, with_for_update=True, populate_existing=True)
+    if document is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+
+    key = parse_key(document.id)
+    job = db.scalar(select(Job).where(Job.idempotency_key == key))
+    if job is None:  # added before background work existed
+        job = Job(owner_id=document.owner_id, document_id=document.id, job_type="parse_pdf", idempotency_key=key)
+        db.add(job)
+    elif job.status == "running" and job.started_at > datetime.now(timezone.utc) - STUCK_AFTER:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This paper is being read right now")
+
+    job.status, job.attempts = "queued", 0
+    job.error_category = job.error_message = job.completed_at = None
+    document.status, document.failure_reason = "uploaded", None
+    db.commit()
+    queue_parse(job.id)
+    return document
+
+
+# POST, not GET, so that private questions do not end up in web addresses and logs.
+@router.post("/{document_id}/search", response_model=list[SearchHit])
+def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[Session, Depends(get_db)]):
+    """Find the parts of this paper that are closest in meaning to the question."""
+    if document.status != "ready":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This paper is not ready to search yet")
+    document_id, owner_id = document.id, document.owner_id
+    db.commit()  # hold no database connection while the model works
+    try:
+        found = vectors.search(owner_id, document_id, embeddings.embed_question(data.question), data.limit)
+    except (embeddings.EmbeddingUnavailable, vectors.VectorsUnavailable):
+        raise search_unavailable() from None
+
+    # PostgreSQL decides what exists. A leftover vector without a chunk is ignored.
+    wanted = [chunk_id for chunk_id, _ in found]
+    chunks = {c.id: c for c in db.scalars(select(Chunk).where(Chunk.id.in_(wanted), Chunk.document_id == document_id))}
+    return [{"score": score, "chunk": chunks[chunk_id]} for chunk_id, score in found if chunk_id in chunks]

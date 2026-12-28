@@ -1,5 +1,7 @@
 """Shared test setup. Tests use their own database and bucket, never the real ones."""
 
+import re
+import zlib
 from pathlib import Path
 
 import pytest
@@ -15,7 +17,9 @@ test_url = real_url.set(database=f"{real_url.database}_test")
 # This must happen before app.database is imported, because it connects using this address.
 settings.database_url = test_url.render_as_string(hide_password=False)
 settings.s3_bucket = f"{settings.s3_bucket}-test"
+settings.qdrant_collection = f"{settings.qdrant_collection}-test"
 
+from app import embeddings, vectors  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.storage import s3  # noqa: E402
@@ -47,6 +51,28 @@ def test_bucket():
         s3.create_bucket(Bucket=settings.s3_bucket)
     for item in s3.list_objects_v2(Bucket=settings.s3_bucket).get("Contents", []):
         s3.delete_object(Bucket=settings.s3_bucket, Key=item["Key"])
+
+
+@pytest.fixture(scope="session", autouse=True)
+def test_collection():
+    """Start with no vectors from the last run."""
+    vectors.client.delete_collection(settings.qdrant_collection)
+
+
+@pytest.fixture(autouse=True)
+def fake_model(monkeypatch):
+    """Count words, not meaning. Fast, needs no download, and texts sharing words are still close."""
+
+    def embed(texts):
+        result = []
+        for text in texts:
+            numbers = [0.001] * embeddings.SIZE
+            for word in re.findall(r"[a-z]+", text.lower()):
+                numbers[zlib.crc32(word.encode()) % embeddings.SIZE] += 1
+            result.append(numbers)
+        return result
+
+    monkeypatch.setattr(embeddings, "embed_passages", embed)
 
 
 @pytest.fixture(autouse=True)

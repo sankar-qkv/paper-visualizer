@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 import pytest
 
 from app import pdf_text
@@ -11,7 +11,7 @@ RIGHT = "RIGHT-COLUMN " + "one two three four five six seven eight " * 10
 
 def make_paper(pages=2, columns=2):
     """A made-up paper with a running header, page numbers, a title and sections."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     for number in range(1, pages + 1):
         page = doc.new_page(width=612, height=792)
         page.insert_text((72, 30), "Under review at a conference", fontsize=8)
@@ -23,14 +23,14 @@ def make_paper(pages=2, columns=2):
             # Author names in a middle column, read right after the heading.
             page.insert_text((300, 150), "Ravi Example, ravi@example.com", fontsize=9)
             page.insert_text((72, 735), "Equal contribution.", fontsize=6)
-            page.insert_textbox(fitz.Rect(72, 158, 540, 250), ABSTRACT, fontsize=9)
+            page.insert_textbox(pymupdf.Rect(72, 158, 540, 250), ABSTRACT, fontsize=9)
         heading = "1 Introduction" if number == 1 else "2 Method"
         page.insert_text((72, 275), heading, fontsize=11, fontname="hebo")
         if columns == 2:
-            page.insert_textbox(fitz.Rect(72, 285, 296, 720), LEFT, fontsize=9)
-            page.insert_textbox(fitz.Rect(316, 285, 540, 720), RIGHT, fontsize=9)
+            page.insert_textbox(pymupdf.Rect(72, 285, 296, 720), LEFT, fontsize=9)
+            page.insert_textbox(pymupdf.Rect(316, 285, 540, 720), RIGHT, fontsize=9)
         else:
-            page.insert_textbox(fitz.Rect(72, 285, 540, 720), LEFT + RIGHT, fontsize=9)
+            page.insert_textbox(pymupdf.Rect(72, 285, 540, 720), LEFT + RIGHT, fontsize=9)
     return doc
 
 
@@ -70,7 +70,7 @@ def test_single_column_paper_gives_the_same_structure():
 
 
 def test_missing_parts_are_reported_not_invented():
-    doc = fitz.open()
+    doc = pymupdf.open()
     doc.new_page().insert_text((72, 100), "just a few words of text", fontsize=10)
     paper = parse_pdf(doc.tobytes())
     assert paper.abstract is None and paper.sections == []
@@ -83,7 +83,7 @@ def test_damaged_file_is_refused():
 
 
 def test_password_protected_file_is_refused():
-    data = make_paper().tobytes(encryption=fitz.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="secret")
+    data = make_paper().tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="owner", user_pw="secret")
     with pytest.raises(ParseError, match="password"):
         parse_pdf(data)
 

@@ -93,6 +93,22 @@ class Job(CommonColumns, Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Chunk(CommonColumns, Base):
+    """A small piece of one document. Its owner is the document's owner."""
+
+    __tablename__ = "chunks"
+    # Also the index used to read one document's chunks in order.
+    __table_args__ = (UniqueConstraint("document_id", "position"),)
+
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    position: Mapped[int]  # 0, 1, 2... in reading order
+    section: Mapped[str | None] = mapped_column(Text)
+    page_start: Mapped[int]
+    page_end: Mapped[int]
+    text: Mapped[str] = mapped_column(Text)
+    token_count: Mapped[int]
+
+
 class Document(CommonColumns, Base):
     """One user's private copy of a file."""
 

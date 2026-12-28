@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-import fitz
+import pymupdf
 
 MAX_PAGES = 500
 ONE_COLUMN_SHARE = 0.52  # a block no wider than this share of the page sits in one column
@@ -19,7 +19,14 @@ KNOWN_HEADINGS = {
     "discussion", "limitations", "conclusion", "conclusions", "acknowledgements", "acknowledgments",
     "references", "bibliography", "appendix",
 }
+# When a paper numbers its headings, these are the only ones that normally have no number.
+UNNUMBERED_HEADINGS = {
+    "abstract", "acknowledgements", "acknowledgments", "references", "bibliography", "appendix",
+}
+BARE_NUMBER = re.compile(r"[1-9]\d?(?:\.\d{1,2}){0,3}\.?")
 NUMBERED = re.compile(r"^(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+")
+# Some fonts print two or three letters as one joined character. Undo it, so "fine" can be found.
+LIGATURES = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"})
 PAGE_NUMBER = re.compile(r"^(?:page\s+)?[0-9ivxlc]{1,6}(?:\s+of\s+\d+)?$", re.IGNORECASE)
 
 
@@ -41,14 +48,16 @@ class Block:
 
     @property
     def text(self) -> str:
-        """The block's text. A word split by a line break is joined again."""
-        text = ""
-        for line in self.lines:
-            if text.endswith("-") and line.text[:1].islower():
-                text = text[:-1] + line.text
-            else:
-                text = f"{text} {line.text}" if text else line.text
-        return text
+        return _join_lines(self.lines)
+
+
+@dataclass
+class Passage:
+    """A paragraph, or part of one, with the section and page it came from."""
+
+    section: str | None  # None before the first heading
+    page: int
+    text: str
 
 
 @dataclass
@@ -64,6 +73,7 @@ class ParsedPaper:
     abstract: str | None
     sections: list[Section]
     blocks: list[Block]  # in reading order
+    passages: list[Passage]  # the same text without headings, linked to its section
     warnings: list[str] = field(default_factory=list)
 
 
@@ -76,7 +86,7 @@ class _Raw:
 
 def parse_pdf(data: bytes) -> ParsedPaper:
     try:
-        document = fitz.open(stream=data, filetype="pdf")
+        document = pymupdf.open(stream=data, filetype="pdf")
     except (RuntimeError, ValueError) as error:
         raise ParseError("This PDF is damaged and cannot be read") from error
     with document:
@@ -93,7 +103,7 @@ def parse_pdf(data: bytes) -> ParsedPaper:
     return _assemble(pages)
 
 
-def _read_page(page: fitz.Page) -> tuple[float, list[_Raw]]:
+def _read_page(page: pymupdf.Page) -> tuple[float, list[_Raw]]:
     width, height = page.rect.width, page.rect.height
     raws = []
     for block in page.get_text("dict")["blocks"]:
@@ -122,6 +132,17 @@ def _read_page(page: fitz.Page) -> tuple[float, list[_Raw]]:
     return width, raws
 
 
+def _join_lines(lines: list[Line]) -> str:
+    """Join lines into one text. A word split by a line break is joined again."""
+    text = ""
+    for line in lines:
+        if text.endswith("-") and line.text[:1].islower():
+            text = text[:-1] + line.text
+        else:
+            text = f"{text} {line.text}" if text else line.text
+    return text
+
+
 def _join_spans(spans: list[dict]) -> str:
     """Join the pieces of a line. Put a space between pieces only where there is a real gap,
     so "Attention" split into two pieces stays one word."""
@@ -133,7 +154,7 @@ def _join_spans(spans: list[dict]) -> str:
                 text += " "
         text += span["text"]
         previous = span
-    return " ".join(text.split())
+    return " ".join(text.translate(LIGATURES).split())
 
 
 def _is_bold(span: dict) -> bool:
@@ -211,6 +232,33 @@ def _title_lines(page_one: list[Line], body: float) -> list[Line]:
     return [line for line in big if line.size == top]
 
 
+def _find_headings(lines: list[tuple[Block, Line]], body: float) -> dict[int, tuple[str, int]]:
+    """Map the position of each heading to its title and how many lines it uses."""
+    found: dict[int, tuple[str, int, bool]] = {}
+    position = 0
+    while position < len(lines):
+        block, line = lines[position]
+        used = 1
+        if _is_heading(line, body):
+            found[position] = (line.text, 1, bool(NUMBERED.match(line.text)))
+        elif BARE_NUMBER.fullmatch(line.text) and (line.bold or line.size > body) and position + 1 < len(lines):
+            # Many papers store "3.1" and "Attention" as two separate pieces.
+            next_block, next_line = lines[position + 1]
+            if next_block.page == block.page and _is_heading(next_line, body):
+                found[position] = (f"{line.text} {next_line.text}", 2, True)
+                used = 2
+        position += used
+
+    if sum(numbered for _, _, numbered in found.values()) >= 3:
+        # This paper numbers its headings, so other bold text is probably a table cell.
+        found = {
+            at: heading
+            for at, heading in found.items()
+            if heading[2] or heading[0].lower() in UNNUMBERED_HEADINGS or lines[at][1].size > body + 1
+        }
+    return {at: (title, used) for at, (title, used, _) in found.items()}
+
+
 def _assemble(pages: list[tuple[float, list[_Raw]]]) -> ParsedPaper:
     count = len(pages)
     seen_on: Counter = Counter()
@@ -225,22 +273,48 @@ def _assemble(pages: list[tuple[float, list[_Raw]]]) -> ParsedPaper:
 
     body = _body_size(blocks)
     title_lines = _title_lines([line for b in blocks if b.page == 1 for line in b.lines], body)
+    lines = [(b, line) for b in blocks for line in b.lines if not any(line is t for t in title_lines)]
+    headings = _find_headings(lines, body)
+
     sections: list[Section] = []
+    passages: list[Passage] = []
     abstract_parts: list[str] = []
-    in_abstract = False
-    for block in blocks:
-        for line in block.lines:
-            if any(line is t for t in title_lines):
-                continue
-            if _is_heading(line, body):
-                sections.append(Section(title=line.text, page=block.page))
-                in_abstract = line.text.lower() == "abstract"
-        # Author names can sit in a column right after the Abstract heading.
-        # Only real paragraphs count: long enough, and no email address.
-        # Footnotes are smaller than the body text, so they are left out too.
-        is_body_text = block.lines[0].size >= body - 0.5
-        if in_abstract and is_body_text and len(block.text.split()) >= 8 and "@" not in block.text:
-            abstract_parts.append(block.text)
+    waiting: list[Line] = []  # lines of the paragraph being read
+
+    abstract_size = 0.0
+
+    def finish_paragraph(block: Block) -> None:
+        nonlocal abstract_size
+        if not waiting:
+            return
+        section = sections[-1].title if sections else None
+        text = _join_lines(waiting)
+        passages.append(Passage(section=section, page=block.page, text=text))
+        # Author names and footnotes can sit right after the Abstract heading.
+        # Only real paragraphs count: long enough, no email address, and all of one text size.
+        if section and section.lower() == "abstract" and len(text.split()) >= 8 and "@" not in text:
+            size = waiting[0].size
+            if not abstract_parts or abs(size - abstract_size) < 0.3:
+                abstract_parts.append(text)
+                abstract_size = size
+        waiting.clear()
+
+    previous: Block | None = None
+    skip_until = 0
+    for position, (block, line) in enumerate(lines):
+        if position < skip_until:
+            continue
+        if previous is not None and (block is not previous or position in headings):
+            finish_paragraph(previous)
+        previous = block
+        if position in headings:
+            heading, used = headings[position]
+            sections.append(Section(title=heading, page=block.page))
+            skip_until = position + used
+        else:
+            waiting.append(line)
+    if previous is not None:
+        finish_paragraph(previous)
 
     title = " ".join(line.text for line in title_lines) or None
     abstract = " ".join(abstract_parts) or None
@@ -252,5 +326,11 @@ def _assemble(pages: list[tuple[float, list[_Raw]]]) -> ParsedPaper:
     if not sections:
         warnings.append("No sections found")
     return ParsedPaper(
-        page_count=count, title=title, abstract=abstract, sections=sections, blocks=blocks, warnings=warnings
+        page_count=count,
+        title=title,
+        abstract=abstract,
+        sections=sections,
+        blocks=blocks,
+        passages=passages,
+        warnings=warnings,
     )

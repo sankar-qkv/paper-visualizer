@@ -1,5 +1,6 @@
 from io import BytesIO
 
+import pymupdf
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from pypdf import PdfWriter
@@ -12,14 +13,19 @@ from app.models import Document
 DOCUMENTS = "/api/v1/documents"
 
 
-def make_pdf(width=200, pages=1, password=None):
-    writer = PdfWriter()
-    for _ in range(pages):
-        writer.add_blank_page(width=width, height=200)
-    if password:
-        writer.encrypt(password)
+def make_pdf(width=200, pages=1, password=None, text="Some readable text."):
+    with pymupdf.open() as pdf:
+        for _ in range(pages):
+            pdf.new_page(width=width, height=200).insert_text((10, 50), text)
+        lock = {"encryption": pymupdf.PDF_ENCRYPT_AES_256, "user_pw": password} if password else {}
+        # no_new_id: the same input always gives exactly the same file.
+        return pdf.tobytes(no_new_id=True, **lock)
+
+
+def empty_pdf():
+    """A valid PDF with no pages. PyMuPDF refuses to write one, so pypdf does it."""
     buffer = BytesIO()
-    writer.write(buffer)
+    PdfWriter().write(buffer)
     return buffer.getvalue()
 
 
@@ -57,7 +63,7 @@ def test_chosen_title_is_used_and_cleaned(client, sign_in):
         (b"just some text", "not a PDF"),
         (b"", "not a PDF"),
         (b"%PDF-1.7 but nothing else", "damaged"),
-        (make_pdf(pages=0), "no pages"),
+        (empty_pdf(), "no pages"),
         (make_pdf(password="secret"), "password"),
     ],
     ids=["text", "empty", "damaged", "no pages", "locked"],

@@ -17,5 +17,11 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://127.0.0.1:6379/0"
 
+    qdrant_url: str = "http://127.0.0.1:6333"
+    # Named after the model: numbers from two different models cannot be compared.
+    qdrant_collection: str = "chunks-bge-small-en-v1.5"
+    # Outside the project, so OneDrive and Git leave it alone.
+    model_folder: Path = Path.home() / ".cache" / "papermotion-models"
+
 
 settings = Settings()

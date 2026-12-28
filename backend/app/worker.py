@@ -2,20 +2,32 @@
 
 import logging
 import uuid
+from dataclasses import asdict
 from datetime import datetime, timezone
 
 from botocore.exceptions import BotoCoreError, ClientError
 from celery import Celery, Task
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
-from app import storage
+from app import embeddings, storage, vectors
+from app.chunking import ChunkText, make_chunks
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Document, Job
+from app.models import Chunk, Document, Job
 from app.pdf_text import ParseError, parse_pdf
 
 logger = logging.getLogger(__name__)
 
-MAX_RETRIES = 3  # only for storage problems that may pass; a broken PDF is never retried
+MAX_RETRIES = 3  # only for problems that may pass; a broken PDF is never retried
+
+# Services that may be down for a moment, and what the owner is told if they stay down.
+TEMPORARY = {
+    BotoCoreError: ("storage_unavailable", "File storage is not available. Try again later."),
+    ClientError: ("storage_unavailable", "File storage is not available. Try again later."),
+    embeddings.EmbeddingUnavailable: ("search_unavailable", "Search is not available. Try again later."),
+    vectors.VectorsUnavailable: ("search_unavailable", "Search is not available. Try again later."),
+}
 
 celery_app = Celery("papermotion", broker=settings.redis_url)
 celery_app.conf.update(
@@ -41,6 +53,7 @@ def parse_pdf_job(self: Task, job_id: str) -> None:
         if job is None or job.status == "succeeded":
             return  # gone, or already done: a repeated message changes nothing
         document = db.get(Document, job.document_id)
+        key = document.storage_key
 
         job.status = "running"
         job.attempts += 1
@@ -49,51 +62,82 @@ def parse_pdf_job(self: Task, job_id: str) -> None:
         db.commit()
 
         try:
-            data = _read_file(document.storage_key)
-        except (BotoCoreError, ClientError) as error:
+            # The slow part. No database connection is held here.
+            parsed = parse_pdf(_read_file(key))
+            chunks = make_chunks(parsed.passages)
+            if not chunks:
+                raise ParseError("This PDF has no readable text. It may be a scan")
+            # The section title is part of the meaning, so it is included.
+            numbers = embeddings.embed_passages([f"{chunk.section or ''}\n{chunk.text}".strip() for chunk in chunks])
+            _save(db, job_id, chunks, numbers, parsed.page_count)
+        except tuple(TEMPORARY) as error:
+            db.rollback()
             if self.request.retries < MAX_RETRIES:
-                job.status = "queued"
-                document.status = "uploaded"
-                db.commit()
+                _finish(db, job_id, "queued", "uploaded")
                 # Wait a little longer each time: 2, 4, then 8 seconds.
                 raise self.retry(exc=error, countdown=2 ** (self.request.retries + 1)) from None
-            _mark_failed(db, job, document, "storage_unavailable", "File storage is not available. Try again later.")
-            return
-
-        try:
-            parsed = parse_pdf(data)
+            reason = next(reason for kind, reason in TEMPORARY.items() if isinstance(error, kind))
+            _finish(db, job_id, "failed", "failed", reason)
         except ParseError as error:
-            _mark_failed(db, job, document, "invalid_pdf", str(error))
-            return
+            _finish(db, job_id, "failed", "failed", ("invalid_pdf", str(error)))
         except Exception:
-            logger.exception("Unexpected error while parsing document %s", document.id)
-            _mark_failed(db, job, document, "internal", "Something went wrong while reading this PDF.")
-            return
+            logger.exception("Unexpected error in job %s", job_id)
+            db.rollback()
+            _finish(db, job_id, "failed", "failed", ("internal", "Something went wrong while reading this PDF."))
 
-        document.status = "ready"
-        document.page_count = parsed.page_count
-        document.failure_reason = None
-        job.status = "succeeded"
-        job.error_category = None
-        job.error_message = None
-        job.completed_at = _now()
-        db.commit()
+
+def _lock(db: Session, job_id: str) -> tuple[Job, Document] | None:
+    """Lock the document, so two workers with the same job save one after the other."""
+    document = db.scalar(
+        select(Document)
+        .join(Job, Job.document_id == Document.id)
+        .where(Job.id == uuid.UUID(job_id))
+        .with_for_update(of=Document)
+        .execution_options(populate_existing=True)
+    )
+    if document is None:
+        return None  # the owner deleted it while we were working
+    job = db.get(Job, uuid.UUID(job_id), populate_existing=True)
+    return None if job.status == "succeeded" else (job, document)
+
+
+def _save(db: Session, job_id: str, chunks: list[ChunkText], numbers: list[list[float]], page_count: int) -> None:
+    """Replace the old chunks. If Qdrant fails, PostgreSQL is not changed either."""
+    if (locked := _lock(db, job_id)) is None:
+        return
+    document = locked[1]
+    # Position 5 of a document always gets the same id, so saving twice cannot make duplicates.
+    ids = [uuid.uuid5(document.id, str(position)) for position in range(len(chunks))]
+    db.execute(delete(Chunk).where(Chunk.document_id == document.id))
+    db.add_all(
+        Chunk(id=id_, document_id=document.id, position=position, **asdict(chunk))
+        for position, (id_, chunk) in enumerate(zip(ids, chunks, strict=True))
+    )
+    db.flush()
+    vectors.replace_vectors(document.owner_id, document.id, ids, numbers)
+    document.page_count = page_count
+    _finish(db, job_id, "succeeded", "ready")
+
+
+def _finish(
+    db: Session, job_id: str, job_status: str, document_status: str, error: tuple[str, str] | None = None
+) -> None:
+    """Record how it went and commit."""
+    db.flush()
+    if (locked := _lock(db, job_id)) is None:
+        return
+    job, document = locked
+    job.status, document.status = job_status, document_status
+    job.error_category, job.error_message = error or (None, None)
+    document.failure_reason = job.error_message
+    job.completed_at = None if job_status == "queued" else _now()
+    db.commit()
 
 
 def _read_file(key: str) -> bytes:
     body, _ = storage.open_pdf(key)
     with body:
         return body.read()
-
-
-def _mark_failed(db, job: Job, document: Document, category: str, message: str) -> None:
-    job.status = "failed"
-    job.error_category = category
-    job.error_message = message
-    job.completed_at = _now()
-    document.status = "failed"
-    document.failure_reason = message
-    db.commit()
 
 
 def _now() -> datetime:

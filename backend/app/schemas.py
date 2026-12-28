@@ -75,6 +75,33 @@ class DocumentList(BaseModel):
     total: int
 
 
+class ChunkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    position: int
+    section: str | None
+    page_start: int
+    page_end: int
+    text: str
+    token_count: int
+
+
+class ChunkList(BaseModel):
+    items: list[ChunkResponse]
+    total: int
+
+
+class SearchRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500, examples=["How does attention work?"])
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class SearchHit(BaseModel):
+    score: float  # closer to 1 means closer in meaning
+    chunk: ChunkResponse
+
+
 class ArxivImportRequest(BaseModel):
     arxiv_id: str = Field(max_length=200, examples=["1706.03762"])
 
