@@ -85,6 +85,8 @@ class Document(CommonColumns, Base):
 
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     paper_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("papers.id", ondelete="SET NULL"))
+    # Which arXiv version this file is. Empty for uploads.
+    arxiv_version: Mapped[int | None]
     title: Mapped[str] = mapped_column(Text)
     file_hash: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(Text, unique=True)

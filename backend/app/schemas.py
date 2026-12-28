@@ -47,6 +47,7 @@ class DocumentResponse(BaseModel):
 
     id: uuid.UUID
     paper_id: uuid.UUID | None
+    arxiv_version: int | None
     title: str
     status: str
     created_at: datetime
@@ -55,3 +56,18 @@ class DocumentResponse(BaseModel):
 class DocumentList(BaseModel):
     items: list[DocumentResponse]
     total: int
+
+
+class ArxivImportRequest(BaseModel):
+    arxiv_id: str = Field(max_length=200, examples=["1706.03762"])
+
+
+class PaperResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    arxiv_id: str
+    title: str
+    authors: list[str]
+    abstract: str
+    published_at: datetime | None
