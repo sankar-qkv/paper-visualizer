@@ -94,3 +94,8 @@ class Document(CommonColumns, Base):
 
     owner: Mapped["User"] = relationship(back_populates="documents")
     paper: Mapped["Paper | None"] = relationship()
+
+    @property
+    def authors(self) -> list[str]:
+        """Known for arXiv papers. Empty for uploads until we read the PDF itself."""
+        return self.paper.authors if self.paper else []

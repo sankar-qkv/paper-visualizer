@@ -2,6 +2,7 @@ from typing import BinaryIO
 
 import boto3
 from botocore.config import Config
+from botocore.response import StreamingBody
 
 from app.config import settings
 
@@ -23,6 +24,12 @@ s3 = boto3.client(
 def save_pdf(key: str, file: BinaryIO) -> None:
     file.seek(0)
     s3.put_object(Bucket=settings.s3_bucket, Key=key, Body=file, ContentType="application/pdf")
+
+
+def open_pdf(key: str) -> tuple[StreamingBody, int]:
+    """Return the file and its size. It is read in parts, never loaded whole."""
+    reply = s3.get_object(Bucket=settings.s3_bucket, Key=key)
+    return reply["Body"], reply["ContentLength"]
 
 
 def delete_file(key: str) -> None:

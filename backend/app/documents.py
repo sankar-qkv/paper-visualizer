@@ -1,19 +1,21 @@
 import logging
 import uuid
 from typing import Annotated, BinaryIO
+from urllib.parse import quote
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app import storage
 from app.auth import CurrentUser
 from app.database import get_db
 from app.models import Document
 from app.pdf import InvalidPdf, check_pdf, clean_title, hash_file
-from app.schemas import DocumentList, DocumentResponse
+from app.schemas import DocumentList, DocumentResponse, DocumentUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,11 @@ def get_owned_document(
 
 
 OwnedDocument = Annotated[Document, Depends(get_owned_document)]
+
+
+def storage_unavailable(action: str) -> HTTPException:
+    logger.exception("Storage failed to %s a file", action)
+    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "File storage is not available")
 
 
 @router.post("", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
@@ -81,8 +88,7 @@ def save_document(
     try:
         storage.save_pdf(key, file)
     except (BotoCoreError, ClientError):
-        logger.exception("Could not save a file to storage")
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "File storage is not available") from None
+        raise storage_unavailable("save") from None
 
     document = Document(
         owner_id=owner_id,
@@ -124,6 +130,8 @@ def list_documents(
     items = db.scalars(
         select(Document)
         .where(mine)
+        # Get the authors in the same query, not with one more query per document.
+        .options(joinedload(Document.paper))
         .order_by(Document.created_at.desc(), Document.id)
         .limit(limit)
         .offset(offset)
@@ -134,3 +142,49 @@ def list_documents(
 @router.get("/{document_id}", response_model=DocumentResponse)
 def read_document(document: OwnedDocument):
     return document
+
+
+@router.get("/{document_id}/file", response_class=StreamingResponse)
+def read_file(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
+    key, file_name = document.storage_key, quote(f"{document.title}.pdf", safe="")
+    # Give the database connection back, because a slow download can take minutes.
+    db.commit()
+    try:
+        body, size = storage.open_pdf(key)
+    except (BotoCoreError, ClientError):
+        raise storage_unavailable("open") from None
+
+    def parts():
+        with body:
+            yield from body.iter_chunks(64 * 1024)
+
+    headers = {
+        "Content-Length": str(size),
+        "Content-Disposition": f"inline; filename*=UTF-8''{file_name}",
+        # Browsers must treat it as a PDF and keep no shared copies.
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+    return StreamingResponse(parts(), media_type="application/pdf", headers=headers)
+
+
+@router.patch("/{document_id}", response_model=DocumentResponse)
+def rename_document(document: OwnedDocument, data: DocumentUpdate, db: Annotated[Session, Depends(get_db)]):
+    document.title = data.title
+    db.commit()
+    return document
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
+    key = document.storage_key
+    # Prepare the row's removal, remove the file, then make both final.
+    # If storage fails, nothing has changed and the owner can try again.
+    db.delete(document)
+    db.flush()
+    try:
+        storage.delete_file(key)
+    except (BotoCoreError, ClientError):
+        db.rollback()
+        raise storage_unavailable("delete") from None
+    db.commit()

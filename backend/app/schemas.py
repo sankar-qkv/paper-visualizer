@@ -3,6 +3,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.pdf import clean_title
+
 
 class LoginRequest(BaseModel):
     """What the client must send to sign in."""
@@ -49,8 +51,21 @@ class DocumentResponse(BaseModel):
     paper_id: uuid.UUID | None
     arxiv_version: int | None
     title: str
+    authors: list[str]
     status: str
     created_at: datetime
+
+
+class DocumentUpdate(BaseModel):
+    title: str = Field(max_length=300, examples=["Attention Is All You Need"])
+
+    @field_validator("title")
+    @classmethod
+    def title_has_text(cls, value: str) -> str:
+        value = clean_title(value)
+        if not value:
+            raise ValueError("The title cannot be empty")
+        return value
 
 
 class DocumentList(BaseModel):
