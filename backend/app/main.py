@@ -4,10 +4,24 @@ from fastapi.responses import JSONResponse
 
 from app.auth import router as auth_router
 from app.documents import router as documents_router
+from app.pdf import MAX_PDF_BYTES
+
+# A little extra room for the parts of an upload that are not the file itself.
+MAX_REQUEST_BYTES = MAX_PDF_BYTES + 1024 * 1024
 
 app = FastAPI(title="PaperMotion API")
 app.include_router(auth_router)
 app.include_router(documents_router)
+
+
+@app.middleware("http")
+async def limit_request_size(request: Request, call_next):
+    # Refuse oversized requests here, before the body is read and saved to disk.
+    if "transfer-encoding" in request.headers:
+        return JSONResponse(status_code=411, content={"detail": "The request must state its size"})
+    if int(request.headers.get("content-length", 0)) > MAX_REQUEST_BYTES:
+        return JSONResponse(status_code=413, content={"detail": "The file is too large"})
+    return await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)

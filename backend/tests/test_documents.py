@@ -16,7 +16,7 @@ def add_document(db):
         document = Document(
             owner_id=uuid.UUID(owner_id),
             title=title,
-            file_hash="0" * 64,
+            file_hash=uuid.uuid4().hex * 2,
             storage_key=str(uuid.uuid4()),
             created_at=datetime.now(UTC) - timedelta(days=age_in_days),
         )

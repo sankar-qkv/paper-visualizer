@@ -1,0 +1,29 @@
+from typing import BinaryIO
+
+import boto3
+from botocore.config import Config
+
+from app.config import settings
+
+s3 = boto3.client(
+    "s3",
+    endpoint_url=settings.s3_endpoint_url,
+    aws_access_key_id=settings.s3_access_key,
+    aws_secret_access_key=settings.s3_secret_key,
+    region_name="us-east-1",
+    config=Config(
+        s3={"addressing_style": "path"},
+        connect_timeout=5,
+        read_timeout=60,
+        retries={"total_max_attempts": 2},
+    ),
+)
+
+
+def save_pdf(key: str, file: BinaryIO) -> None:
+    file.seek(0)
+    s3.put_object(Bucket=settings.s3_bucket, Key=key, Body=file, ContentType="application/pdf")
+
+
+def delete_file(key: str) -> None:
+    s3.delete_object(Bucket=settings.s3_bucket, Key=key)

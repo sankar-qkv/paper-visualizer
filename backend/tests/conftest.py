@@ -1,4 +1,4 @@
-"""Shared test setup. Tests use their own database, never the real one."""
+"""Shared test setup. Tests use their own database and bucket, never the real ones."""
 
 from pathlib import Path
 
@@ -14,9 +14,11 @@ real_url = make_url(settings.database_url)
 test_url = real_url.set(database=f"{real_url.database}_test")
 # This must happen before app.database is imported, because it connects using this address.
 settings.database_url = test_url.render_as_string(hide_password=False)
+settings.s3_bucket = f"{settings.s3_bucket}-test"
 
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.storage import s3  # noqa: E402
 
 PASSWORD = "correct horse battery"
 
@@ -32,6 +34,15 @@ def test_database():
     command.upgrade(Config(Path(__file__).parents[1] / "alembic.ini"), "head")
     yield
     engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def test_bucket():
+    """Make sure the test bucket exists and holds no files from the last run."""
+    if settings.s3_bucket not in [bucket["Name"] for bucket in s3.list_buckets()["Buckets"]]:
+        s3.create_bucket(Bucket=settings.s3_bucket)
+    for item in s3.list_objects_v2(Bucket=settings.s3_bucket).get("Contents", []):
+        s3.delete_object(Bucket=settings.s3_bucket, Key=item["Key"])
 
 
 @pytest.fixture(autouse=True)
