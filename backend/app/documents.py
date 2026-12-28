@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session, joinedload
 from app import storage
 from app.auth import CurrentUser
 from app.database import get_db
-from app.models import Document
+from app.models import Document, Job
 from app.pdf import InvalidPdf, check_pdf, clean_title, hash_file
+from app.worker import queue_parse
 from app.schemas import DocumentList, DocumentResponse, DocumentUpdate
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,14 @@ def save_document(
     )
     db.add(document)
     try:
+        db.flush()  # gives the document its id, which the job needs
+        job = Job(
+            owner_id=owner_id,
+            document_id=document.id,
+            job_type="parse_pdf",
+            idempotency_key=f"parse_pdf:{document.id}",
+        )
+        db.add(job)
         db.commit()
     except Exception as error:
         db.rollback()
@@ -108,6 +117,7 @@ def save_document(
         if isinstance(error, IntegrityError) and (existing := db.scalar(same_file)):
             return reuse(existing)
         raise
+    queue_parse(job.id)  # only after the commit, so the worker can always find the job
     return document, True
 
 

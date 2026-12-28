@@ -72,6 +72,27 @@ class Paper(CommonColumns, Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Job(CommonColumns, Base):
+    """A piece of background work. Stored in PostgreSQL, so a restart loses nothing."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="status_valid"),
+    )
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    job_type: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Makes sure the same piece of work is never recorded twice.
+    idempotency_key: Mapped[str] = mapped_column(String(120), unique=True)
+    error_category: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Document(CommonColumns, Base):
     """One user's private copy of a file."""
 
@@ -91,6 +112,9 @@ class Document(CommonColumns, Base):
     file_hash: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(Text, unique=True)
     status: Mapped[str] = mapped_column(String(20), server_default="uploaded")
+    page_count: Mapped[int | None]
+    # A short, safe reason shown to the owner when status is "failed".
+    failure_reason: Mapped[str | None] = mapped_column(Text)
 
     owner: Mapped["User"] = relationship(back_populates="documents")
     paper: Mapped["Paper | None"] = relationship()

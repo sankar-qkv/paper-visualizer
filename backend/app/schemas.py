@@ -53,6 +53,8 @@ class DocumentResponse(BaseModel):
     title: str
     authors: list[str]
     status: str
+    page_count: int | None
+    failure_reason: str | None
     created_at: datetime
 
 

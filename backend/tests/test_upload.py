@@ -38,7 +38,8 @@ def test_upload_saves_the_file_and_its_details(client, sign_in, db):
     reply = upload(client, asha, pdf)
     assert reply.status_code == 201
     assert reply.json()["title"] == "attention"
-    assert reply.json()["status"] == "uploaded"
+    # Tests run the background job straight away, so the file is already parsed here.
+    assert reply.json()["status"] == "ready"
     key = db.scalar(select(Document.storage_key))
     assert storage.s3.get_object(Bucket=settings.s3_bucket, Key=key)["Body"].read() == pdf
     assert client.get(DOCUMENTS, headers=asha).json()["total"] == 1

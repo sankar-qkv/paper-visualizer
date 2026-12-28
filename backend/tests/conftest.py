@@ -19,6 +19,10 @@ settings.s3_bucket = f"{settings.s3_bucket}-test"
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.storage import s3  # noqa: E402
+from app.worker import celery_app  # noqa: E402
+
+# Tests run background jobs right away, in the same process, so no Redis is needed.
+celery_app.conf.task_always_eager = True
 
 PASSWORD = "correct horse battery"
 
