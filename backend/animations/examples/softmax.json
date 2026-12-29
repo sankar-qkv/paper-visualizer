@@ -1,0 +1,6 @@
+{
+  "animation": "softmax",
+  "title": "Softmax: from scores to shares",
+  "labels": ["cat", "sat", "mat"],
+  "scores": [2.0, 1.0, -0.5]
+}

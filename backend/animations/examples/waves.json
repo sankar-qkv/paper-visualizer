@@ -1,0 +1,6 @@
+{
+  "animation": "waves",
+  "title": "Positional encoding: waves mark the order",
+  "size": 8,
+  "positions": [0, 3, 10]
+}

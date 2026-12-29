@@ -1,0 +1,7 @@
+{
+  "animation": "attention",
+  "title": "Self-attention: who looks at whom?",
+  "words": ["The", "cat", "slept", "because", "it", "was", "tired"],
+  "focus": 4,
+  "scores": [0.2, 3.0, 1.0, 0.3, 1.5, 0.2, 1.8]
+}
