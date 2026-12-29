@@ -98,7 +98,8 @@ class SearchRequest(BaseModel):
 
 
 class SearchHit(BaseModel):
-    score: float  # closer to 1 means closer in meaning
+    # From 0 to 1, higher is a better match. Empty if the reranker was unavailable; the order still counts.
+    score: float | None
     chunk: ChunkResponse
 
 

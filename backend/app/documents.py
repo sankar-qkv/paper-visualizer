@@ -24,6 +24,7 @@ from app.schemas import (
     SearchHit,
     SearchRequest,
 )
+from app.search import search_paper
 from app.worker import queue_parse
 
 logger = logging.getLogger(__name__)
@@ -268,17 +269,10 @@ def process_document(document: OwnedDocument, db: Annotated[Session, Depends(get
 # POST, not GET, so that private questions do not end up in web addresses and logs.
 @router.post("/{document_id}/search", response_model=list[SearchHit])
 def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[Session, Depends(get_db)]):
-    """Find the parts of this paper that are closest in meaning to the question."""
+    """Find the parts of this paper that best match the question, by meaning and by words."""
     if document.status != "ready":
         raise HTTPException(status.HTTP_409_CONFLICT, "This paper is not ready to search yet")
-    document_id, owner_id = document.id, document.owner_id
-    db.commit()  # hold no database connection while the model works
     try:
-        found = vectors.search(owner_id, document_id, embeddings.embed_question(data.question), data.limit)
+        return search_paper(db, document.owner_id, document.id, data.question, data.limit)
     except (embeddings.EmbeddingUnavailable, vectors.VectorsUnavailable):
         raise search_unavailable() from None
-
-    # PostgreSQL decides what exists. A leftover vector without a chunk is ignored.
-    wanted = [chunk_id for chunk_id, _ in found]
-    chunks = {c.id: c for c in db.scalars(select(Chunk).where(Chunk.id.in_(wanted), Chunk.document_id == document_id))}
-    return [{"score": score, "chunk": chunks[chunk_id]} for chunk_id, score in found if chunk_id in chunks]
