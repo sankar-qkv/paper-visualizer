@@ -12,11 +12,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app import embeddings, storage, vectors
+from app.answers import answer_question
 from app.auth import CurrentUser
 from app.database import get_db
+from app.llm import LlmUnavailable
 from app.models import Chunk, Document, Job
 from app.pdf import InvalidPdf, check_pdf, clean_title, hash_file
 from app.schemas import (
+    AnswerResponse,
+    AskRequest,
     ChunkList,
     DocumentList,
     DocumentResponse,
@@ -31,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 # A job running for longer than this was probably cut off, so its owner may start it again.
 STUCK_AFTER = timedelta(minutes=10)
+# How many chunks the LLM reads for one answer.
+ANSWER_CHUNKS = 8
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 
@@ -266,13 +272,27 @@ def process_document(document: OwnedDocument, db: Annotated[Session, Depends(get
     return document
 
 
+def find_chunks(db: Session, document: Document, question: str, limit: int) -> list[SearchHit]:
+    if document.status != "ready":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This paper is not ready to search yet")
+    try:
+        return search_paper(db, document.owner_id, document.id, question, limit)
+    except (embeddings.EmbeddingUnavailable, vectors.VectorsUnavailable):
+        raise search_unavailable() from None
+
+
 # POST, not GET, so that private questions do not end up in web addresses and logs.
 @router.post("/{document_id}/search", response_model=list[SearchHit])
 def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[Session, Depends(get_db)]):
     """Find the parts of this paper that best match the question, by meaning and by words."""
-    if document.status != "ready":
-        raise HTTPException(status.HTTP_409_CONFLICT, "This paper is not ready to search yet")
+    return find_chunks(db, document, data.question, data.limit)
+
+
+@router.post("/{document_id}/ask", response_model=AnswerResponse)
+def ask_document(document: OwnedDocument, data: AskRequest, db: Annotated[Session, Depends(get_db)]):
+    """Answer a question from this paper, with citations that were checked against its text."""
+    hits = find_chunks(db, document, data.question, ANSWER_CHUNKS)
     try:
-        return search_paper(db, document.owner_id, document.id, data.question, data.limit)
-    except (embeddings.EmbeddingUnavailable, vectors.VectorsUnavailable):
-        raise search_unavailable() from None
+        return answer_question(data.question, [hit.chunk for hit in hits])
+    except LlmUnavailable as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None

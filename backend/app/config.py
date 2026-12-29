@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +23,11 @@ class Settings(BaseSettings):
     qdrant_collection: str = "chunks-bge-small-en-v1.5"
     # Outside the project, so OneDrive and Git leave it alone.
     model_folder: Path = Path.home() / ".cache" / "papermotion-models"
+
+    # Writes the answers. Without a key, everything else still works.
+    gemini_api_key: SecretStr | None = None  # SecretStr hides the value if settings are ever printed
+    # The bigger Flash models were often too busy on the free tier. This one answered every time.
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 settings = Settings()

@@ -103,6 +103,25 @@ class SearchHit(BaseModel):
     chunk: ChunkResponse
 
 
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500, examples=["Why do they divide by the square root of dk?"])
+
+
+class Citation(BaseModel):
+    number: int  # matches a mark such as [1] in the answer
+    chunk_id: uuid.UUID
+    section: str | None
+    page_start: int
+    page_end: int
+    quote: str
+
+
+class AnswerResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    insufficient_evidence: bool  # true when the paper does not seem to hold the answer
+
+
 class ArxivImportRequest(BaseModel):
     arxiv_id: str = Field(max_length=200, examples=["1706.03762"])
 

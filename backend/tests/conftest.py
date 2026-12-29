@@ -4,10 +4,12 @@ import re
 import zlib
 from pathlib import Path
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, make_url, text
 
 from app.config import settings
@@ -19,7 +21,7 @@ settings.database_url = test_url.render_as_string(hide_password=False)
 settings.s3_bucket = f"{settings.s3_bucket}-test"
 settings.qdrant_collection = f"{settings.qdrant_collection}-test"
 
-from app import embeddings, reranker, vectors  # noqa: E402
+from app import embeddings, llm, reranker, vectors  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.storage import s3  # noqa: E402
@@ -78,6 +80,25 @@ def fake_model(monkeypatch):
 
     monkeypatch.setattr(embeddings, "embed_passages", embed)
     monkeypatch.setattr(reranker, "score", score)
+
+
+@pytest.fixture(autouse=True)
+def fake_gemini(monkeypatch):
+    """Tests never reach Google. A test sets .reply to choose the response, and .requests holds what was sent."""
+
+    class Fake:
+        def __init__(self):
+            self.reply, self.requests = httpx.Response(500), []
+
+        def handle(self, request):
+            self.requests.append(request)
+            return self.reply
+
+    fake = Fake()
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
+    monkeypatch.setattr(llm, "client", httpx.Client(transport=httpx.MockTransport(fake.handle)))
+    monkeypatch.setattr(llm, "RETRY_AFTER", 0)
+    return fake
 
 
 @pytest.fixture(autouse=True)
