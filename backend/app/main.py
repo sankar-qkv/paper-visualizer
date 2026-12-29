@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.analyses import router as analyses_router
 from app.auth import router as auth_router
 from app.conversations import router as conversations_router
 from app.documents import router as documents_router
@@ -14,6 +15,7 @@ MAX_REQUEST_BYTES = MAX_PDF_BYTES + 1024 * 1024
 app = FastAPI(title="PaperMotion API")
 app.include_router(auth_router)
 app.include_router(documents_router)
+app.include_router(analyses_router)
 app.include_router(papers_router)
 app.include_router(conversations_router)
 

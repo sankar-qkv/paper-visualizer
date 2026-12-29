@@ -109,6 +109,15 @@ class Chunk(CommonColumns, Base):
     token_count: Mapped[int]
 
 
+class Analysis(CommonColumns, Base):
+    """What the Paper Analyst found in one document. The jobs table says how the work is going."""
+
+    __tablename__ = "analyses"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
+    result: Mapped[dict] = mapped_column(JSONB)
+
+
 class Conversation(CommonColumns, Base):
     """One user's chat about one of their papers."""
 

@@ -10,12 +10,14 @@ from celery import Celery, Task
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app import embeddings, storage, vectors
+from app import embeddings, llm, storage, vectors
+from app.analyst import analyse
 from app.chunking import ChunkText, make_chunks
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Chunk, Document, Job
+from app.models import Analysis, Chunk, Document, Job
 from app.pdf_text import ParseError, parse_pdf
+from app.schemas import AnalysisResult, ChunkResponse
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +41,17 @@ celery_app.conf.update(
 
 
 def queue_parse(job_id: uuid.UUID) -> None:
+    _queue(parse_pdf_job, job_id)
+
+
+def queue_analysis(job_id: uuid.UUID) -> None:
+    _queue(analyze_paper_job, job_id)
+
+
+def _queue(task: Task, job_id: uuid.UUID) -> None:
     """Send the message after the job is saved. If Redis is down, the job just stays queued."""
     try:
-        parse_pdf_job.delay(str(job_id))
+        task.delay(str(job_id))
     except Exception:
         logger.exception("Could not send job %s to the queue. It stays queued.", job_id)
 
@@ -84,6 +94,59 @@ def parse_pdf_job(self: Task, job_id: str) -> None:
             logger.exception("Unexpected error in job %s", job_id)
             db.rollback()
             _finish(db, job_id, "failed", "failed", ("internal", "Something went wrong while reading this PDF."))
+
+
+@celery_app.task(bind=True, name="analyze_paper", max_retries=MAX_RETRIES)
+def analyze_paper_job(self: Task, job_id: str) -> None:
+    with SessionLocal() as db:
+        job = db.get(Job, uuid.UUID(job_id))
+        if job is None or job.status == "succeeded":
+            return  # gone, or already done: a repeated message changes nothing
+        rows = db.scalars(select(Chunk).where(Chunk.document_id == job.document_id).order_by(Chunk.position))
+        chunks = [ChunkResponse.model_validate(row) for row in rows]
+        job.status = "running"
+        job.attempts += 1
+        job.started_at = _now()
+        db.commit()  # no database connection is held while the LLM reads the paper
+
+        try:
+            _finish_analysis(db, job_id, "succeeded", result=analyse(chunks))
+        except llm.LlmUnavailable as error:
+            if error.temporary and self.request.retries < MAX_RETRIES:
+                _finish_analysis(db, job_id, "queued")
+                # The free limit is counted per minute, so wait longer than for our own services: 20, 40, 80 seconds.
+                raise self.retry(exc=error, countdown=20 * 2**self.request.retries) from None
+            _finish_analysis(db, job_id, "failed", ("llm_unavailable", str(error)))
+        except Exception:
+            logger.exception("Unexpected error in job %s", job_id)
+            db.rollback()
+            reason = ("internal", "Something went wrong while analysing this paper.")
+            _finish_analysis(db, job_id, "failed", reason)
+
+
+def _finish_analysis(
+    db: Session,
+    job_id: str,
+    status: str,
+    error: tuple[str, str] | None = None,
+    result: AnalysisResult | None = None,
+) -> None:
+    """Record how it went. The document itself stays "ready", whatever happens here."""
+    if (locked := _lock(db, job_id)) is None:
+        db.rollback()
+        return
+    job, document = locked
+    if result:
+        analysis = db.scalar(select(Analysis).where(Analysis.document_id == document.id))
+        if analysis is None:
+            analysis = Analysis(document_id=document.id)
+            db.add(analysis)
+        analysis.result = result.model_dump(mode="json")
+        analysis.updated_at = _now()
+    job.status = status
+    job.error_category, job.error_message = error or (None, None)
+    job.completed_at = None if status == "queued" else _now()
+    db.commit()
 
 
 def _lock(db: Session, job_id: str) -> tuple[Job, Document] | None:

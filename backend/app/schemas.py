@@ -122,6 +122,36 @@ class AnswerResponse(BaseModel):
     insufficient_evidence: bool  # true when the paper does not seem to hold the answer
 
 
+class Point(BaseModel):
+    text: str
+    citations: list[int]  # numbers in the analysis's list of citations
+
+
+class Concept(BaseModel):
+    name: str
+    explanation: str
+    citations: list[int]
+    animation_idea: str | None  # the AI's own idea, not something the paper says. Empty if pictures would not help
+
+
+class AnalysisResult(BaseModel):
+    summary: list[Point]
+    problem: list[Point]
+    main_ideas: list[Point]
+    method: list[Point]
+    results: list[Point]
+    limitations: list[Point]
+    concepts: list[Concept]
+    citations: list[Citation]
+
+
+class AnalysisResponse(BaseModel):
+    status: str  # not_started, queued, running, succeeded or failed
+    failure_reason: str | None
+    result: AnalysisResult | None
+    analysed_at: datetime | None
+
+
 class ConversationCreate(BaseModel):
     document_id: uuid.UUID
 

@@ -17,7 +17,7 @@ Result = TypeVar("Result", bound=BaseModel)
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 RETRY_AFTER = 1  # seconds. Gemini is often busy only for a moment.
-client = httpx.Client(timeout=30)
+client = httpx.Client()
 
 RULES = """You answer questions about one research paper, for a student.
 You receive JSON with a "question" and numbered "passages" from the paper.
@@ -89,22 +89,32 @@ class Rewritten(BaseModel):
 class LlmUnavailable(Exception):
     """No usable answer came back. The message is safe to show to the user."""
 
+    def __init__(self, message: str, temporary: bool = True):
+        super().__init__(message)
+        self.temporary = temporary  # false when trying again cannot help, for example without a key
+
 
 def write_draft(question: str, passages: Sequence[str]) -> Draft:
     """Passages are numbered from 1, in the order given."""
-    numbered = [{"number": number, "text": text} for number, text in enumerate(passages, start=1)]
-    return _ask(RULES, {"passages": numbered, "question": question}, FORM, Draft)
+    return ask(RULES, {"passages": number_passages(passages), "question": question}, FORM, Draft)
+
+
+def number_passages(passages: Sequence[str]) -> list[dict]:
+    return [{"number": number, "text": text} for number, text in enumerate(passages, start=1)]
 
 
 def rewrite_question(question: str, history: Sequence[dict[str, str]]) -> str:
     """Turn a follow-up such as "why is that?" into a question that can be searched for on its own."""
-    full = _ask(REWRITE_RULES, {"chat": list(history), "question": question}, REWRITE_FORM, Rewritten).question.strip()
+    full = ask(REWRITE_RULES, {"chat": list(history), "question": question}, REWRITE_FORM, Rewritten).question.strip()
     return full if 0 < len(full) <= MAX_REWRITTEN else question
 
 
-def _ask(rules: str, data: dict, form: dict, result: type[Result]) -> Result:
+def ask(
+    rules: str, data: dict, form: dict, result: type[Result], max_tokens: int = 8192, timeout: int = 30, thinking: str = "LOW"
+) -> Result:
+    """Send our rules and some data, and get the filled-in form back."""
     if not (settings.gemini_api_key and settings.gemini_api_key.get_secret_value()):
-        raise LlmUnavailable("Answers are not set up yet: GEMINI_API_KEY is missing")
+        raise LlmUnavailable("Answers are not set up yet: GEMINI_API_KEY is missing", temporary=False)
     reply = _send(
         {
             "systemInstruction": {"parts": [{"text": rules}]},
@@ -113,21 +123,22 @@ def _ask(rules: str, data: dict, form: dict, result: type[Result]) -> Result:
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "responseJsonSchema": form,
-                "maxOutputTokens": 8192,
-                "thinkingConfig": {"thinkingLevel": "LOW"},
+                "maxOutputTokens": max_tokens,
+                "thinkingConfig": {"thinkingLevel": thinking},
             },
-        }
+        },
+        timeout,
     )
     return _read(reply, result)
 
 
-def _send(body: dict) -> httpx.Response:
+def _send(body: dict, timeout: int) -> httpx.Response:
     url = URL.format(model=settings.gemini_model)
     # In a header and not in the address, because addresses end up in logs.
     headers = {"x-goog-api-key": settings.gemini_api_key.get_secret_value()}
     for last_try in (False, True):
         try:
-            reply = client.post(url, json=body, headers=headers)
+            reply = client.post(url, json=body, headers=headers, timeout=timeout)
         except httpx.HTTPError as error:
             logger.warning("Could not reach Gemini: %s", type(error).__name__)
             if last_try:
@@ -143,7 +154,8 @@ def _send(body: dict) -> httpx.Response:
     if reply.status_code != 200:
         # Google's message explains problems such as a wrong key. It goes to our log, not to the user.
         logger.error("Gemini replied %s: %s", reply.status_code, reply.text[:300])
-        raise LlmUnavailable("The answer service is not available. Try again in a minute")
+        message = "The answer service is not available. Try again in a minute"
+        raise LlmUnavailable(message, temporary=reply.status_code >= 500)
     return reply
 
 

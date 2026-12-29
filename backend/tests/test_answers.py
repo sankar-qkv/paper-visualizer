@@ -4,7 +4,7 @@ import httpx
 import pytest
 from sqlalchemy import delete
 
-from app import answers, llm
+from app import answers, citations, llm
 from app.config import settings
 from app.models import Chunk
 from tests.test_search import add
@@ -154,4 +154,4 @@ def test_a_request_that_hangs_is_tried_again_and_no_key_is_explained(client, pap
     ],
 )
 def test_quotes_may_differ_in_spacing_but_not_in_words(quote, found):
-    assert answers.find_quote(quote, "We show eﬃcient training of\nthe model at a rate of 0.1 – not 0.2.") == found
+    assert citations.find_quote(quote, "We show eﬃcient training of\nthe model at a rate of 0.1 – not 0.2.") == found
