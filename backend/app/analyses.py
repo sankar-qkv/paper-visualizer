@@ -1,6 +1,5 @@
 """Routes for the analysis of a paper. The worker does the work; see analyst.py for what it asks."""
 
-from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -10,12 +9,10 @@ from sqlalchemy.orm import Session
 from app.analyst import MAX_TOKENS
 from app.database import get_db
 from app.documents import OwnedDocument
+from app.jobs import on_its_way, reset
 from app.models import Analysis, Chunk, Document, Job
 from app.schemas import AnalysisResponse
 from app.worker import queue_analysis
-
-# Longer than all the retries together. After this, the job was probably lost and may be started again.
-LOST_AFTER = timedelta(minutes=15)
 
 router = APIRouter(prefix="/api/v1/documents", tags=["analysis"])
 
@@ -61,12 +58,10 @@ def start_analysis(document: OwnedDocument, db: Database):
     if job is None:
         job = Job(owner_id=document.owner_id, document_id=document.id, job_type="analyze_paper", idempotency_key=key)
         db.add(job)
-    elif job.status in ("queued", "running") and job.updated_at > datetime.now(timezone.utc) - LOST_AFTER:
+    elif on_its_way(job):
         return show(db, document)  # already on its way
 
-    job.status, job.attempts = "queued", 0
-    job.error_category = job.error_message = job.completed_at = None
-    job.updated_at = func.now()
+    reset(job)
     db.flush()
     # Prepared before the job is sent, because the paper could be deleted right after.
     job_id, reply = job.id, show(db, document)

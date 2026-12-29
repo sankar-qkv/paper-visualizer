@@ -110,7 +110,13 @@ def rewrite_question(question: str, history: Sequence[dict[str, str]]) -> str:
 
 
 def ask(
-    rules: str, data: dict, form: dict, result: type[Result], max_tokens: int = 8192, timeout: int = 30, thinking: str = "LOW"
+    rules: str,
+    data: dict,
+    form: dict,
+    result: type[Result],
+    max_tokens: int = 8192,
+    timeout: int = 30,
+    thinking: str = "LOW",
 ) -> Result:
     """Send our rules and some data, and get the filled-in form back."""
     if not (settings.gemini_api_key and settings.gemini_api_key.get_secret_value()):

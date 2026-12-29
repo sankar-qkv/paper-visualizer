@@ -2,11 +2,13 @@
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
 
 from botocore.exceptions import BotoCoreError, ClientError
 from celery import Celery, Task
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -15,12 +17,15 @@ from app.analyst import analyse
 from app.chunking import ChunkText, make_chunks
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Analysis, Chunk, Document, Job
+from app.models import Analysis, Chunk, Document, Explanation, Job
 from app.pdf_text import ParseError, parse_pdf
-from app.schemas import AnalysisResult, ChunkResponse
+from app.schemas import AnalysisResult, ChunkResponse, Lesson
+from app.search import search_paper
+from app.teacher import explain
 
 logger = logging.getLogger(__name__)
 
+LESSON_CHUNKS = 10  # how many chunks the LLM reads to explain one concept
 MAX_RETRIES = 3  # only for problems that may pass; a broken PDF is never retried
 
 # Services that may be down for a moment, and what the owner is told if they stay down.
@@ -46,6 +51,10 @@ def queue_parse(job_id: uuid.UUID) -> None:
 
 def queue_analysis(job_id: uuid.UUID) -> None:
     _queue(analyze_paper_job, job_id)
+
+
+def queue_explanation(job_id: uuid.UUID) -> None:
+    _queue(explain_concept_job, job_id)
 
 
 def _queue(task: Task, job_id: uuid.UUID) -> None:
@@ -98,51 +107,86 @@ def parse_pdf_job(self: Task, job_id: str) -> None:
 
 @celery_app.task(bind=True, name="analyze_paper", max_retries=MAX_RETRIES)
 def analyze_paper_job(self: Task, job_id: str) -> None:
+    def work(db: Session, document: Document) -> AnalysisResult:
+        rows = db.scalars(select(Chunk).where(Chunk.document_id == document.id).order_by(Chunk.position))
+        chunks = [ChunkResponse.model_validate(row) for row in rows]
+        db.commit()  # no database connection is held while the LLM reads the paper
+        return analyse(chunks)
+
+    def save(db: Session, job: Job, result: AnalysisResult) -> None:
+        analysis = db.scalar(select(Analysis).where(Analysis.document_id == job.document_id))
+        if analysis is None:
+            analysis = Analysis(document_id=job.document_id)
+            db.add(analysis)
+        analysis.result = result.model_dump(mode="json")
+        analysis.updated_at = _now()
+
+    _run_llm_job(self, job_id, work, save)
+
+
+@celery_app.task(bind=True, name="explain_concept", max_retries=MAX_RETRIES)
+def explain_concept_job(self: Task, job_id: str) -> None:
+    this_one = select(Explanation).where(Explanation.job_id == uuid.UUID(job_id))
+
+    def work(db: Session, document: Document) -> Lesson:
+        concept = db.scalar(this_one).concept
+        hits = search_paper(db, document.owner_id, document.id, concept, LESSON_CHUNKS)
+        return explain(concept, [hit.chunk for hit in hits])
+
+    def save(db: Session, job: Job, result: Lesson) -> None:
+        db.scalar(this_one).result = result.model_dump(mode="json")
+
+    _run_llm_job(self, job_id, work, save)
+
+
+def _run_llm_job(
+    task: Task,
+    job_id: str,
+    work: Callable[[Session, Document], BaseModel],
+    save: Callable[[Session, Job, BaseModel], None],
+) -> None:
+    """Do the slow work, then save it. The document itself stays "ready", whatever happens here."""
     with SessionLocal() as db:
         job = db.get(Job, uuid.UUID(job_id))
         if job is None or job.status == "succeeded":
             return  # gone, or already done: a repeated message changes nothing
-        rows = db.scalars(select(Chunk).where(Chunk.document_id == job.document_id).order_by(Chunk.position))
-        chunks = [ChunkResponse.model_validate(row) for row in rows]
+        document = db.get(Document, job.document_id)
         job.status = "running"
         job.attempts += 1
         job.started_at = _now()
-        db.commit()  # no database connection is held while the LLM reads the paper
+        db.commit()
 
         try:
-            _finish_analysis(db, job_id, "succeeded", result=analyse(chunks))
-        except llm.LlmUnavailable as error:
-            if error.temporary and self.request.retries < MAX_RETRIES:
-                _finish_analysis(db, job_id, "queued")
+            result = work(db, document)
+            _finish_llm_job(db, job_id, "succeeded", save=lambda job: save(db, job, result))
+        except (llm.LlmUnavailable, embeddings.EmbeddingUnavailable, vectors.VectorsUnavailable) as error:
+            db.rollback()
+            from_llm = isinstance(error, llm.LlmUnavailable)
+            if (not from_llm or error.temporary) and task.request.retries < MAX_RETRIES:
+                _finish_llm_job(db, job_id, "queued")
                 # The free limit is counted per minute, so wait longer than for our own services: 20, 40, 80 seconds.
-                raise self.retry(exc=error, countdown=20 * 2**self.request.retries) from None
-            _finish_analysis(db, job_id, "failed", ("llm_unavailable", str(error)))
+                raise task.retry(exc=error, countdown=20 * 2**task.request.retries) from None
+            reason = ("llm_unavailable", str(error)) if from_llm else TEMPORARY[type(error)]
+            _finish_llm_job(db, job_id, "failed", reason)
         except Exception:
             logger.exception("Unexpected error in job %s", job_id)
             db.rollback()
-            reason = ("internal", "Something went wrong while analysing this paper.")
-            _finish_analysis(db, job_id, "failed", reason)
+            _finish_llm_job(db, job_id, "failed", ("internal", "Something went wrong. Try again later."))
 
 
-def _finish_analysis(
+def _finish_llm_job(
     db: Session,
     job_id: str,
     status: str,
     error: tuple[str, str] | None = None,
-    result: AnalysisResult | None = None,
+    save: Callable[[Job], None] | None = None,
 ) -> None:
-    """Record how it went. The document itself stays "ready", whatever happens here."""
     if (locked := _lock(db, job_id)) is None:
         db.rollback()
         return
-    job, document = locked
-    if result:
-        analysis = db.scalar(select(Analysis).where(Analysis.document_id == document.id))
-        if analysis is None:
-            analysis = Analysis(document_id=document.id)
-            db.add(analysis)
-        analysis.result = result.model_dump(mode="json")
-        analysis.updated_at = _now()
+    job = locked[0]
+    if save:
+        save(job)
     job.status = status
     job.error_category, job.error_message = error or (None, None)
     job.completed_at = None if status == "queued" else _now()

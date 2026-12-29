@@ -43,15 +43,16 @@ CITATIONS = llm.FORM["properties"]["parts"]["items"]["properties"]["citations"]
 POINT_LISTS = ("summary", "problem", "main_ideas", "method", "results", "limitations")
 
 
-def _list_of(at_least: int = 0, **fields: dict) -> dict:
-    return {"type": "array", "minItems": at_least, "items": {"type": "object", "properties": fields, "required": list(fields)}}
+def list_of(at_least: int = 0, **fields: dict) -> dict:
+    item = {"type": "object", "properties": fields, "required": list(fields)}
+    return {"type": "array", "minItems": at_least, "items": item}
 
 
 FORM = {
     "type": "object",
     "properties": {
-        **{name: _list_of(text=TEXT, citations=CITATIONS) for name in POINT_LISTS},
-        "concepts": _list_of(3, name=TEXT, explanation=TEXT, citations=CITATIONS, animation_idea=TEXT),
+        **{name: list_of(text=TEXT, citations=CITATIONS) for name in POINT_LISTS},
+        "concepts": list_of(3, name=TEXT, explanation=TEXT, citations=CITATIONS, animation_idea=TEXT),
     },
     "required": [*POINT_LISTS, "concepts"],
 }

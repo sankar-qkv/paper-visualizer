@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -150,6 +151,74 @@ class AnalysisResponse(BaseModel):
     failure_reason: str | None
     result: AnalysisResult | None
     analysed_at: datetime | None
+
+
+# "paper": a quote was found in the paper. "background": the AI's general knowledge, not checked.
+Source = Literal["paper", "background"]
+
+
+class LessonPart(BaseModel):
+    text: str
+    source: Source
+    citations: list[int]
+
+
+class LessonStep(BaseModel):
+    title: str
+    parts: list[LessonPart]
+
+
+class SymbolMeaning(BaseModel):
+    symbol: str
+    meaning: str
+
+
+class Formula(BaseModel):
+    latex: str
+    meaning: str
+    symbols: list[SymbolMeaning]
+    source: Source  # always "background": written again by the AI, so compare it with the cited page
+    citations: list[int]
+
+
+class Question(BaseModel):
+    question: str
+    answer: str
+
+
+class Lesson(BaseModel):
+    idea: LessonPart
+    know_first: list[LessonPart]
+    steps: list[LessonStep]
+    formulas: list[Formula]
+    example: str | None  # background
+    common_mistake: str | None  # background
+    questions: list[Question]  # background
+    citations: list[Citation]
+
+
+class ExplanationCreate(BaseModel):
+    concept: str = Field(min_length=2, max_length=100, examples=["Self-Attention"])
+
+
+class ExplanationSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    concept: str
+    status: str  # queued, running, succeeded or failed
+    failure_reason: str | None
+    created_at: datetime
+
+
+class ExplanationList(BaseModel):
+    items: list[ExplanationSummary]
+    total: int
+
+
+class ExplanationResponse(ExplanationSummary):
+    result: Lesson | None
 
 
 class ConversationCreate(BaseModel):

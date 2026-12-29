@@ -4,7 +4,7 @@ import httpx
 import pytest
 from sqlalchemy import func, select, update
 
-from app import analyses, llm, worker
+from app import analyses, jobs, llm, worker
 from app.models import Analysis, Chunk, Document, Job
 from tests.test_answers import QUOTE, part
 from tests.test_conversations import new_paper, reply, sent
@@ -94,7 +94,7 @@ def test_asking_twice_runs_it_once_but_a_lost_job_can_be_restarted(client, paper
     assert client.post(url, headers=asha).json()["status"] == "queued"
     assert client.post(url, headers=asha).json()["status"] == "queued"
     assert len(waiting) == 1
-    long_ago = func.now() - analyses.LOST_AFTER - timedelta(minutes=1)
+    long_ago = func.now() - jobs.LOST_AFTER - timedelta(minutes=1)
     db.execute(update(Job).where(Job.job_type == "analyze_paper").values(updated_at=long_ago))
     db.commit()
     client.post(url, headers=asha)

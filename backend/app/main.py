@@ -6,6 +6,7 @@ from app.analyses import router as analyses_router
 from app.auth import router as auth_router
 from app.conversations import router as conversations_router
 from app.documents import router as documents_router
+from app.explanations import router as explanations_router
 from app.papers import router as papers_router
 from app.pdf import MAX_PDF_BYTES
 
@@ -16,6 +17,7 @@ app = FastAPI(title="PaperMotion API")
 app.include_router(auth_router)
 app.include_router(documents_router)
 app.include_router(analyses_router)
+app.include_router(explanations_router)
 app.include_router(papers_router)
 app.include_router(conversations_router)
 

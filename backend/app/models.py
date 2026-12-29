@@ -118,6 +118,29 @@ class Analysis(CommonColumns, Base):
     result: Mapped[dict] = mapped_column(JSONB)
 
 
+class Explanation(CommonColumns, Base):
+    """A lesson about one concept of one document. Its job says how the writing is going."""
+
+    __tablename__ = "explanations"
+    __table_args__ = (UniqueConstraint("document_id", "concept_key"),)
+
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), unique=True)
+    concept: Mapped[str] = mapped_column(Text)  # as the user wrote it
+    concept_key: Mapped[str] = mapped_column(Text)  # simplified, to notice the same concept written differently
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+    job: Mapped["Job"] = relationship()
+
+    @property
+    def status(self) -> str:
+        return self.job.status
+
+    @property
+    def failure_reason(self) -> str | None:
+        return self.job.error_message
+
+
 class Conversation(CommonColumns, Base):
     """One user's chat about one of their papers."""
 
