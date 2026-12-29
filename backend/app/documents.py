@@ -281,6 +281,12 @@ def find_chunks(db: Session, document: Document, question: str, limit: int) -> l
         raise search_unavailable() from None
 
 
+def answer_from_paper(db: Session, document: Document, question: str) -> AnswerResponse:
+    """Holds no database connection while the LLM writes."""
+    hits = find_chunks(db, document, question, ANSWER_CHUNKS)
+    return answer_question(question, [hit.chunk for hit in hits])
+
+
 # POST, not GET, so that private questions do not end up in web addresses and logs.
 @router.post("/{document_id}/search", response_model=list[SearchHit])
 def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[Session, Depends(get_db)]):
@@ -291,8 +297,7 @@ def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[
 @router.post("/{document_id}/ask", response_model=AnswerResponse)
 def ask_document(document: OwnedDocument, data: AskRequest, db: Annotated[Session, Depends(get_db)]):
     """Answer a question from this paper, with citations that were checked against its text."""
-    hits = find_chunks(db, document, data.question, ANSWER_CHUNKS)
     try:
-        return answer_question(data.question, [hit.chunk for hit in hits])
+        return answer_from_paper(db, document, data.question)
     except LlmUnavailable as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None

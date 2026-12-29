@@ -122,6 +122,48 @@ class AnswerResponse(BaseModel):
     insufficient_evidence: bool  # true when the paper does not seem to hold the answer
 
 
+class ConversationCreate(BaseModel):
+    document_id: uuid.UUID
+
+
+class ConversationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    title: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConversationList(BaseModel):
+    items: list[ConversationResponse]
+    total: int
+
+
+class MessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    position: int
+    role: str
+    content: str
+    searched_for: str | None  # the full question used for the search, if it was rewritten
+    citations: list[Citation]
+    insufficient_evidence: bool
+    created_at: datetime
+
+
+class ConversationDetail(ConversationResponse):
+    messages: list[MessageResponse]
+    total_messages: int
+
+
+class Exchange(BaseModel):
+    question: MessageResponse
+    answer: MessageResponse
+
+
 class ArxivImportRequest(BaseModel):
     arxiv_id: str = Field(max_length=200, examples=["1706.03762"])
 

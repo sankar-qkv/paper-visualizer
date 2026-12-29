@@ -12,7 +12,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -107,6 +107,38 @@ class Chunk(CommonColumns, Base):
     page_end: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
     token_count: Mapped[int]
+
+
+class Conversation(CommonColumns, Base):
+    """One user's chat about one of their papers."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (Index(None, "owner_id", "updated_at"),)
+
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str | None] = mapped_column(Text)  # the first question; empty until it is asked
+
+
+class Message(CommonColumns, Base):
+    """One question or one answer."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant')", name="role_valid"),
+        # Also the index used to read one chat in order.
+        UniqueConstraint("conversation_id", "position"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    position: Mapped[int]  # 0, 1, 2... in the order of the chat
+    role: Mapped[str] = mapped_column(String(20))
+    content: Mapped[str] = mapped_column(Text)
+    # Questions only: the full question we searched for, when it differs from what was typed.
+    searched_for: Mapped[str | None] = mapped_column(Text)
+    # Answers only. A copy, so an old answer stays right even if the paper is read again.
+    citations: Mapped[list[dict]] = mapped_column(JSONB, default=list, server_default="[]")
+    insufficient_evidence: Mapped[bool] = mapped_column(default=False, server_default="false")
 
 
 class Document(CommonColumns, Base):

@@ -84,7 +84,7 @@ def fake_model(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def fake_gemini(monkeypatch):
-    """Tests never reach Google. A test sets .reply to choose the response, and .requests holds what was sent."""
+    """Tests never reach Google. A test sets .reply (a response, or a function that makes one), and .requests holds what was sent."""
 
     class Fake:
         def __init__(self):
@@ -92,7 +92,7 @@ def fake_gemini(monkeypatch):
 
         def handle(self, request):
             self.requests.append(request)
-            return self.reply
+            return self.reply(request) if callable(self.reply) else self.reply
 
     fake = Fake()
     monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
