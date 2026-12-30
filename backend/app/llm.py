@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+from base64 import b64encode
 from collections.abc import Sequence
 from typing import TypeVar
 
@@ -117,15 +118,18 @@ def ask(
     max_tokens: int = 8192,
     timeout: int = 30,
     thinking: str = "LOW",
+    model: str | None = None,
+    images: Sequence[bytes] = (),
 ) -> Result:
     """Send our rules and some data, and get the filled-in form back."""
     if not (settings.gemini_api_key and settings.gemini_api_key.get_secret_value()):
         raise LlmUnavailable("Answers are not set up yet: GEMINI_API_KEY is missing", temporary=False)
+    pictures = [{"inlineData": {"mimeType": "image/png", "data": b64encode(image).decode()}} for image in images]
     reply = _send(
         {
             "systemInstruction": {"parts": [{"text": rules}]},
             # Sent as data, apart from our rules, because a paper can contain anything.
-            "contents": [{"role": "user", "parts": [{"text": json.dumps(data, ensure_ascii=False)}]}],
+            "contents": [{"role": "user", "parts": [{"text": json.dumps(data, ensure_ascii=False)}, *pictures]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "responseJsonSchema": form,
@@ -134,12 +138,13 @@ def ask(
             },
         },
         timeout,
+        model or settings.gemini_model,
     )
     return _read(reply, result)
 
 
-def _send(body: dict, timeout: int) -> httpx.Response:
-    url = URL.format(model=settings.gemini_model)
+def _send(body: dict, timeout: int, model: str) -> httpx.Response:
+    url = URL.format(model=model)
     # In a header and not in the address, because addresses end up in logs.
     headers = {"x-goog-api-key": settings.gemini_api_key.get_secret_value()}
     for last_try in (False, True):
@@ -156,6 +161,8 @@ def _send(body: dict, timeout: int) -> httpx.Response:
 
     if reply.status_code == 429:
         logger.warning("Gemini refused: limit reached")
+        if "PerDay" in reply.text:  # trying again in a minute cannot help
+            raise LlmUnavailable("Today's free limit for the AI is used up. Try again tomorrow", temporary=False)
         raise LlmUnavailable("The free limit for answers is used up for now. Try again later")
     if reply.status_code != 200:
         # Google's message explains problems such as a wrong key. It goes to our log, not to the user.

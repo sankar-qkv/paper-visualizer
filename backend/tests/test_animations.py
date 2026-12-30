@@ -1,13 +1,17 @@
 import json
 import shutil
 import subprocess
+import sys
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image, ImageChops
 from pydantic import ValidationError
 
 from app import render as renderer
 from app.animations import drawing, read_form
+from app.scene_code import find_problems
 
 EXAMPLES = sorted((Path(__file__).parent.parent / "animations" / "examples").glob("*.json"))
 SOFTMAX = {"animation": "softmax", "title": "Softmax", "labels": ["a", "b"], "scores": [0, 1]}
@@ -75,24 +79,53 @@ def test_a_form_that_does_not_fit_is_refused(form, changes):
 
 
 def test_the_container_is_locked_down(tmp_path):
-    command = " ".join(renderer._command("name", tmp_path, "low"))
-    for rule in ("--network none", "--read-only", "--cap-drop ALL", "--user 1000:1000", "--memory 2g", ":/in:ro"):
-        assert rule in command
+    command = renderer._command("name", tmp_path, "true")
+    line = " ".join(command)
+    for rule in ("--network none", "--read-only", "--cap-drop ALL", "--user 1000:1000", "--memory 2g"):
+        assert rule in line
+    # The only folder it can see is the one made for this video, and it cannot write there.
+    assert [command[i + 1] for i, word in enumerate(command) if word == "--volume"] == [f"{tmp_path}:/work:ro"]
 
 
-def test_a_render_that_takes_too_long_is_stopped(monkeypatch, tmp_path):
-    commands = []
+def test_a_container_that_never_stops_or_sends_too_much_is_killed(monkeypatch):
+    killed = []
 
-    def run(command, timeout=None, **options):
-        commands.append(command)
-        if timeout:
-            raise subprocess.TimeoutExpired(command, timeout)
+    def pretend(script):
+        """Run a small Python program in place of the container."""
+        monkeypatch.setattr(renderer, "_command", lambda *args: [sys.executable, "-c", script])
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", lambda command, **options: killed.append(command[:2]))
+    monkeypatch.setattr(renderer, "TIME_LIMIT", 1)
+    pretend("import time; time.sleep(60)")
     with pytest.raises(renderer.RenderError, match="too long"):
-        renderer.render(read_form(json.dumps(SOFTMAX)), tmp_path / "video.mp4")
-    started, killed = commands
-    assert killed == ["docker", "kill", started[started.index("--name") + 1]]
+        renderer.run_manim("", "Animation")
+
+    monkeypatch.setattr(renderer, "TIME_LIMIT", 30)
+    monkeypatch.setattr(renderer, "LARGEST", 1000)
+    pretend("while True: print('x' * 1000)")
+    with pytest.raises(renderer.RenderError, match="too large"):
+        renderer.run_manim("", "Animation")
+    assert killed == [["docker", "kill"]] * 2
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import os",
+        "from subprocess import run",
+        "from manim.utils import *",
+        "open('/etc/passwd')",
+        "eval('1')",
+        "().__class__.__bases__",
+        "ImageMobject('x.png')",
+        "x = = 1",
+        "pass",  # no scene
+    ],
+)
+def test_code_from_the_llm_that_breaks_a_rule_is_refused(code):
+    scene = "from manim import *\nimport math\nclass Concept(Scene):\n    def construct(self):\n        pass\n"
+    assert find_problems(scene) == []
+    assert find_problems(code if code == "pass" else scene + code)
 
 
 def has_manim():
@@ -103,7 +136,21 @@ def has_manim():
 
 @pytest.mark.skipif(not has_manim(), reason="needs Docker and the Manim image")
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda path: path.stem)
-def test_every_example_makes_a_video(example, tmp_path):
-    video = tmp_path / "video.mp4"
-    renderer.render(read_form(example.read_bytes()), video, quality="low")
-    assert video.read_bytes()[4:8] == b"ftyp"  # how every MP4 file starts
+def test_every_example_makes_a_video(example):
+    video = renderer.render(read_form(example.read_bytes()), quality="low")
+    assert video[4:8] == b"ftyp"  # how every MP4 file starts
+
+
+@pytest.mark.skipif(not has_manim(), reason="needs Docker and the Manim image")
+def test_pictures_show_finished_moments():
+    """The same small text is written again and again. No picture may show it half written."""
+    code = (
+        "from manim import *\nclass Concept(Scene):\n    def construct(self):\n"
+        "        for _ in range(4):\n            t = Text('Output = 3 + 4', font_size=24)\n"
+        "            self.play(Write(t), run_time=2)\n            self.wait(0.5)\n            self.remove(t)\n"
+    )
+    frames = renderer.take_frames(renderer.run_manim(code, "Concept", "low"))
+    assert len(frames) >= 3
+    pictures = [Image.open(BytesIO(frame)).convert("L") for frame in frames]
+    for picture in pictures:
+        assert ImageChops.difference(picture, pictures[-1]).getextrema()[1] < 80

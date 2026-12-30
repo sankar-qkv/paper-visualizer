@@ -24,3 +24,7 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Videos: made by the app
+*.mp4
+backend/trials/results/

@@ -58,7 +58,7 @@ def test_storage_problems_are_retried_then_given_up(client, sign_in, db, monkeyp
     def storage_down(key):
         raise EndpointConnectionError(endpoint_url="storage")
 
-    monkeypatch.setattr(storage, "open_pdf", storage_down)
+    monkeypatch.setattr(storage, "open_file", storage_down)
     document_id = upload(client, asha, make_pdf(width=555)).json()["id"]
     job = the_job(db)
     assert (job.status, job.error_category) == ("failed", "storage_unavailable")

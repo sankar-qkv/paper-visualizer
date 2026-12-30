@@ -4,15 +4,17 @@ import re
 import uuid
 from typing import Annotated
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app import storage
 from app.auth import CurrentUser
 from app.database import get_db
-from app.documents import OwnedDocument
+from app.documents import OwnedDocument, storage_unavailable
 from app.jobs import on_its_way, reset
-from app.models import Document, Explanation, Job
+from app.models import Document, Explanation, Job, Video
 from app.schemas import ExplanationCreate, ExplanationList, ExplanationResponse
 from app.worker import queue_explanation
 
@@ -106,8 +108,19 @@ def read_explanation(explanation: OwnedExplanation):
 @router.delete("/explanations/{explanation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_explanation(explanation: OwnedExplanation, db: Database):
     """Delete a lesson, for example to have it written again."""
+    explanation_id = explanation.id
     # The worker locks the document before saving, so taking the same lock first avoids a clash.
     db.get(Document, explanation.document_id, with_for_update=True)
     if job := db.get(Job, explanation.job_id, populate_existing=True):
+        video = db.scalar(select(Video).where(Video.explanation_id == explanation_id))
         db.delete(job)  # the database deletes the lesson with it
+        if video:
+            key = video.storage_key
+            db.delete(db.get(Job, video.job_id))
+            db.flush()
+            try:
+                storage.delete_file(key)
+            except (BotoCoreError, ClientError):
+                db.rollback()
+                raise storage_unavailable("delete") from None
     db.commit()

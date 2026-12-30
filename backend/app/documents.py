@@ -16,7 +16,7 @@ from app.answers import answer_question
 from app.auth import CurrentUser
 from app.database import get_db
 from app.llm import LlmUnavailable
-from app.models import Chunk, Document, Job
+from app.models import Chunk, Document, Explanation, Job, Video
 from app.pdf import InvalidPdf, check_pdf, clean_title, hash_file
 from app.schemas import (
     AnswerResponse,
@@ -184,11 +184,15 @@ def read_document(document: OwnedDocument):
 
 @router.get("/{document_id}/file", response_class=StreamingResponse)
 def read_file(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
-    key, file_name = document.storage_key, quote(f"{document.title}.pdf", safe="")
+    key, file_name = document.storage_key, f"{document.title}.pdf"
     # Give the database connection back, because a slow download can take minutes.
     db.commit()
+    return send_file(key, file_name, "application/pdf")
+
+
+def send_file(key: str, file_name: str, media_type: str) -> StreamingResponse:
     try:
-        body, size = storage.open_pdf(key)
+        body, size = storage.open_file(key)
     except (BotoCoreError, ClientError):
         raise storage_unavailable("open") from None
 
@@ -198,12 +202,12 @@ def read_file(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
 
     headers = {
         "Content-Length": str(size),
-        "Content-Disposition": f"inline; filename*=UTF-8''{file_name}",
-        # Browsers must treat it as a PDF and keep no shared copies.
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(file_name, safe='')}",
+        # Browsers must treat it as this type and keep no shared copies.
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
     }
-    return StreamingResponse(parts(), media_type="application/pdf", headers=headers)
+    return StreamingResponse(parts(), media_type=media_type, headers=headers)
 
 
 @router.patch("/{document_id}", response_model=DocumentResponse)
@@ -215,8 +219,14 @@ def rename_document(document: OwnedDocument, data: DocumentUpdate, db: Annotated
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
-    key = document.storage_key
     document_id = document.id
+    # The worker locks the document before it saves a video, so after this no new video can appear.
+    document = db.get(Document, document_id, with_for_update=True, populate_existing=True)
+    if document is None:
+        return
+    of_this_paper = select(Video).join(Explanation).where(Explanation.document_id == document_id)
+    videos = [video.storage_key for video in db.scalars(of_this_paper)]
+    key = document.storage_key
     # Prepare the row's removal, remove the vectors and the file, then make it final.
     # If something fails, the document is still there and the owner can try again.
     db.delete(document)
@@ -228,7 +238,8 @@ def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_
         db.rollback()
         raise search_unavailable() from None
     try:
-        storage.delete_file(key)
+        for file in (*videos, key):  # the PDF last, because the others can be made again
+            storage.delete_file(file)
     except (BotoCoreError, ClientError):
         db.rollback()
         raise storage_unavailable("delete") from None

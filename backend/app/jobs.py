@@ -10,8 +10,8 @@ from app.models import Job
 LOST_AFTER = timedelta(minutes=15)
 
 
-def on_its_way(job: Job) -> bool:
-    return job.status in ("queued", "running") and job.updated_at > datetime.now(timezone.utc) - LOST_AFTER
+def on_its_way(job: Job, lost_after: timedelta = LOST_AFTER) -> bool:
+    return job.status in ("queued", "running") and job.updated_at > datetime.now(timezone.utc) - lost_after
 
 
 def reset(job: Job) -> None:

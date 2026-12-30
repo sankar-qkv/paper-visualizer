@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
 from app.pdf import clean_title
 
@@ -219,6 +219,22 @@ class ExplanationList(BaseModel):
 
 class ExplanationResponse(ExplanationSummary):
     result: Lesson | None
+
+
+class VideoResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    explanation_id: uuid.UUID
+    status: str  # queued, running, succeeded or failed
+    failure_reason: str | None
+    made_by: str | None  # "template": one of our own animations, "ai": the LLM wrote the code
+    problems: list[str]  # small problems that the check of the pictures found
+    created_at: datetime
+
+    @computed_field
+    @property
+    def warning(self) -> str | None:
+        return "Made by AI, may contain mistakes." if self.made_by == "ai" else None
 
 
 class ConversationCreate(BaseModel):

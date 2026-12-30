@@ -5,20 +5,22 @@ import uuid
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
+from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 from celery import Celery, Task
-from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import embeddings, llm, storage, vectors
 from app.analyst import analyse
+from app.animator import AnimationFailed, Made, Progress, make_animation
 from app.chunking import ChunkText, make_chunks
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Analysis, Chunk, Document, Explanation, Job
+from app.models import Analysis, Chunk, Document, Explanation, Job, Video
 from app.pdf_text import ParseError, parse_pdf
+from app.render import RenderUnavailable
 from app.schemas import AnalysisResult, ChunkResponse, Lesson
 from app.search import search_paper
 from app.teacher import explain
@@ -55,6 +57,10 @@ def queue_analysis(job_id: uuid.UUID) -> None:
 
 def queue_explanation(job_id: uuid.UUID) -> None:
     _queue(explain_concept_job, job_id)
+
+
+def queue_animation(job_id: uuid.UUID) -> None:
+    _queue(make_animation_job, job_id)
 
 
 def _queue(task: Task, job_id: uuid.UUID) -> None:
@@ -95,8 +101,7 @@ def parse_pdf_job(self: Task, job_id: str) -> None:
                 _finish(db, job_id, "queued", "uploaded")
                 # Wait a little longer each time: 2, 4, then 8 seconds.
                 raise self.retry(exc=error, countdown=2 ** (self.request.retries + 1)) from None
-            reason = next(reason for kind, reason in TEMPORARY.items() if isinstance(error, kind))
-            _finish(db, job_id, "failed", "failed", reason)
+            _finish(db, job_id, "failed", "failed", _reason(error))
         except ParseError as error:
             _finish(db, job_id, "failed", "failed", ("invalid_pdf", str(error)))
         except Exception:
@@ -139,11 +144,45 @@ def explain_concept_job(self: Task, job_id: str) -> None:
     _run_llm_job(self, job_id, work, save)
 
 
+# One animation can take much longer than other jobs: up to 3 versions, each written, drawn and checked.
+@celery_app.task(bind=True, name="make_animation", max_retries=MAX_RETRIES, time_limit=3000)
+def make_animation_job(self: Task, job_id: str) -> None:
+    this_one = select(Video).where(Video.job_id == uuid.UUID(job_id)).execution_options(populate_existing=True)
+
+    def work(db: Session, document: Document) -> Made:
+        video = db.scalar(this_one)
+        explanation = db.get(Explanation, video.explanation_id)
+        concept, lesson = explanation.concept, Lesson.model_validate(explanation.result)
+        progress = Progress.model_validate(video.draft or {})
+        db.commit()  # no database connection is held during the slow work
+
+        def remember(progress: Progress) -> None:
+            if (locked := _lock(db, job_id)) is None:
+                raise Deleted
+            db.scalar(this_one).draft = progress.model_dump()
+            locked[0].updated_at = _now()  # shows that the job is still alive
+            db.commit()
+
+        return make_animation(concept, lesson, progress, remember)
+
+    def save(db: Session, job: Job, made: Made) -> None:
+        video = db.scalar(this_one)
+        # The document is locked here. If the lesson was deleted, we never get this far, so no file is left behind.
+        storage.save_video(video.storage_key, made.video)
+        video.made_by, video.problems, video.draft = made.made_by, made.problems, None
+
+    _run_llm_job(self, job_id, work, save)
+
+
+class Deleted(Exception):
+    """The owner deleted it while we were working, so stop."""
+
+
 def _run_llm_job(
     task: Task,
     job_id: str,
-    work: Callable[[Session, Document], BaseModel],
-    save: Callable[[Session, Job, BaseModel], None],
+    work: Callable[[Session, Document], Any],
+    save: Callable[[Session, Job, Any], None],
 ) -> None:
     """Do the slow work, then save it. The document itself stays "ready", whatever happens here."""
     with SessionLocal() as db:
@@ -159,19 +198,29 @@ def _run_llm_job(
         try:
             result = work(db, document)
             _finish_llm_job(db, job_id, "succeeded", save=lambda job: save(db, job, result))
-        except (llm.LlmUnavailable, embeddings.EmbeddingUnavailable, vectors.VectorsUnavailable) as error:
+        except Deleted:
+            db.rollback()
+        except AnimationFailed as error:
+            _finish_llm_job(db, job_id, "failed", ("animation_failed", str(error)))
+        except RenderUnavailable as error:
+            _finish_llm_job(db, job_id, "failed", ("render_unavailable", str(error)))
+        except (llm.LlmUnavailable, *TEMPORARY) as error:
             db.rollback()
             from_llm = isinstance(error, llm.LlmUnavailable)
             if (not from_llm or error.temporary) and task.request.retries < MAX_RETRIES:
                 _finish_llm_job(db, job_id, "queued")
                 # The free limit is counted per minute, so wait longer than for our own services: 20, 40, 80 seconds.
                 raise task.retry(exc=error, countdown=20 * 2**task.request.retries) from None
-            reason = ("llm_unavailable", str(error)) if from_llm else TEMPORARY[type(error)]
+            reason = ("llm_unavailable", str(error)) if from_llm else _reason(error)
             _finish_llm_job(db, job_id, "failed", reason)
         except Exception:
             logger.exception("Unexpected error in job %s", job_id)
             db.rollback()
             _finish_llm_job(db, job_id, "failed", ("internal", "Something went wrong. Try again later."))
+
+
+def _reason(error: Exception) -> tuple[str, str]:
+    return next(reason for kind, reason in TEMPORARY.items() if isinstance(error, kind))
 
 
 def _finish_llm_job(
@@ -242,7 +291,7 @@ def _finish(
 
 
 def _read_file(key: str) -> bytes:
-    body, _ = storage.open_pdf(key)
+    body, _ = storage.open_file(key)
     with body:
         return body.read()
 

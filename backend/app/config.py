@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None  # SecretStr hides the value if settings are ever printed
     # The bigger Flash models were often too busy on the free tier. This one answered every time.
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Writes Manim code. Better at it, but the free tier allows only 20 requests a day.
+    gemini_code_model: str = "gemini-3.6-flash"
 
 
 settings = Settings()

@@ -26,7 +26,11 @@ def save_pdf(key: str, file: BinaryIO) -> None:
     s3.put_object(Bucket=settings.s3_bucket, Key=key, Body=file, ContentType="application/pdf")
 
 
-def open_pdf(key: str) -> tuple[StreamingBody, int]:
+def save_video(key: str, video: bytes) -> None:
+    s3.put_object(Bucket=settings.s3_bucket, Key=key, Body=video, ContentType="video/mp4")
+
+
+def open_file(key: str) -> tuple[StreamingBody, int]:
     """Return the file and its size. It is read in parts, never loaded whole."""
     reply = s3.get_object(Bucket=settings.s3_bucket, Key=key)
     return reply["Body"], reply["ContentLength"]

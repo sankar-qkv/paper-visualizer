@@ -141,6 +141,33 @@ class Explanation(CommonColumns, Base):
         return self.job.error_message
 
 
+class Video(CommonColumns, Base):
+    """The animation of one lesson. Its job says how the work is going, and the file is in storage."""
+
+    __tablename__ = "videos"
+
+    explanation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("explanations.id", ondelete="CASCADE"), unique=True)
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), unique=True)
+    # The code of an unfinished animation. Kept, so that trying again wastes no request to the LLM.
+    draft: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    made_by: Mapped[str | None] = mapped_column(String(20))  # "template" or "ai"
+    problems: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+
+    job: Mapped["Job"] = relationship()
+
+    @property
+    def storage_key(self) -> str:
+        return f"animations/{self.id}.mp4"
+
+    @property
+    def status(self) -> str:
+        return self.job.status
+
+    @property
+    def failure_reason(self) -> str | None:
+        return self.job.error_message
+
+
 class Conversation(CommonColumns, Base):
     """One user's chat about one of their papers."""
 
