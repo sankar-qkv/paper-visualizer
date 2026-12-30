@@ -128,7 +128,8 @@ def _command(name: str, work: Path, script: str) -> list[str]:
         "--volume", f"{work}:/work:ro",
         "--workdir", "/tmp",
         IMAGE,
-        "sh", "-c", script,
+        # The container also stops by itself. Otherwise it could run forever if our worker is closed in the middle.
+        "timeout", "--signal=KILL", str(TIME_LIMIT + 30), "sh", "-c", script,
     ]  # fmt: skip
 
 

@@ -224,3 +224,12 @@ def test_lost_backslashes_are_restored():
     arrived = json.loads(r'''{"code": "class A:\n\tx = r'a \times b \frac{1}{2} \beta'"}''')["code"]
     assert restore_backslashes(arrived) == "class A:\n\tx = r'a \\times b \\frac{1}{2} \\beta'"
     assert find_problems(GOOD + "1") == []
+
+
+def test_only_animations_use_the_queue_for_videos():
+    def queue(task):
+        return worker.celery_app.amqp.router.route({}, task.name)["queue"].name
+
+    assert queue(worker.make_animation_job) == "rendering"
+    others = (worker.parse_pdf_job, worker.analyze_paper_job, worker.explain_concept_job)
+    assert {queue(task) for task in others} == {"ingestion"}

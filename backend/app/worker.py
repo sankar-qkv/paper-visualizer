@@ -41,6 +41,8 @@ TEMPORARY = {
 celery_app = Celery("papermotion", broker=settings.redis_url)
 celery_app.conf.update(
     task_default_queue="ingestion",
+    # Animations take minutes, so they wait in their own queue, for their own worker. Papers never wait for them.
+    task_routes={"make_animation": {"queue": "rendering"}},
     task_acks_late=True,  # the message is removed only after the work finishes
     worker_prefetch_multiplier=1,  # one job at a time per worker, so one long job cannot block the rest
     task_time_limit=300,  # hard stop after 5 minutes

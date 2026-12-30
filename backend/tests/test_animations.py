@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 import sys
+import uuid
 from io import BytesIO
 from pathlib import Path
 
@@ -18,6 +19,12 @@ SOFTMAX = {"animation": "softmax", "title": "Softmax", "labels": ["a", "b"], "sc
 ATTENTION = {"animation": "attention", "title": "Attention", "words": ["a", "b"], "focus": 0, "scores": [0, 1]}
 MATRICES = {"animation": "matrix_multiplication", "title": "Matrices", "left": [[1, 2]], "right": [[3], [4]]}
 WAVES = {"animation": "waves", "title": "Waves", "size": 4, "positions": [0, 1]}
+
+
+def has_manim():
+    if not shutil.which("docker"):
+        return False
+    return subprocess.run(["docker", "image", "inspect", renderer.IMAGE], capture_output=True).returncode == 0
 
 
 def draw(form, **changes):
@@ -108,6 +115,16 @@ def test_a_container_that_never_stops_or_sends_too_much_is_killed(monkeypatch):
     assert killed == [["docker", "kill"]] * 2
 
 
+@pytest.mark.skipif(not has_manim(), reason="needs Docker and the Manim image")
+def test_a_forgotten_container_stops_by_itself(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "TIME_LIMIT", -27)  # so its own limit is 3 seconds
+    name = f"papermotion-render-test-{uuid.uuid4().hex[:8]}"
+    # This program even ignores a polite request to stop.
+    subprocess.run(renderer._command(name, tmp_path, "trap '' TERM; while true; do sleep 1; done"), timeout=40)
+    left = subprocess.run(["docker", "ps", "-aq", "--filter", f"name={name}"], capture_output=True, text=True)
+    assert left.stdout == ""
+
+
 @pytest.mark.parametrize(
     "code",
     [
@@ -126,12 +143,6 @@ def test_code_from_the_llm_that_breaks_a_rule_is_refused(code):
     scene = "from manim import *\nimport math\nclass Concept(Scene):\n    def construct(self):\n        pass\n"
     assert find_problems(scene) == []
     assert find_problems(code if code == "pass" else scene + code)
-
-
-def has_manim():
-    if not shutil.which("docker"):
-        return False
-    return subprocess.run(["docker", "image", "inspect", renderer.IMAGE], capture_output=True).returncode == 0
 
 
 @pytest.mark.skipif(not has_manim(), reason="needs Docker and the Manim image")
