@@ -5,7 +5,7 @@ import { cache } from "react";
 import { Header } from "@/components/header";
 import { Workspace } from "@/components/workspace";
 import { callApi, requireUser } from "@/lib/server";
-import type { Chat, ChatList, Paper } from "@/lib/types";
+import type { Analysis, Chat, ChatList, LessonList, Paper } from "@/lib/types";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -31,12 +31,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PaperPage({ params }: Props) {
   const paper = await loadPaper((await params).id);
   const user = await requireUser();
-  const chats = await load<ChatList>(`conversations?limit=100&document_id=${paper.id}`);
+  const [chats, analysis, lessons] = await Promise.all([
+    load<ChatList>(`conversations?limit=100&document_id=${paper.id}`),
+    load<Analysis>(`documents/${paper.id}/analysis`),
+    load<LessonList>(`documents/${paper.id}/explanations?limit=100`),
+  ]);
   const latest = chats.items[0] ? await load<Chat>(`conversations/${chats.items[0].id}?limit=200`) : null;
   return (
     <div className="flex h-dvh flex-col">
       <Header email={user.email} title={paper.title} />
-      <Workspace paper={paper} chats={chats.items} latest={latest} />
+      <Workspace paper={paper} chats={chats.items} latest={latest} analysis={analysis} lessons={lessons.items} />
     </div>
   );
 }

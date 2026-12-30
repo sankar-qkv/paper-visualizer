@@ -14,10 +14,11 @@ type Props = {
   paperId: string;
   firstChats: ChatInfo[];
   latest: Chat | null;
+  visible: boolean;
   onShow: (citation: Citation) => void;
 };
 
-export function ChatPanel({ paperId, firstChats, latest, onShow }: Props) {
+export function ChatPanel({ paperId, firstChats, latest, visible, onShow }: Props) {
   const [chats, setChats] = useState(firstChats);
   const [current, setCurrent] = useState<string | null>(latest?.id ?? null); // null: a chat that has not begun
   const [messages, setMessages] = useState<Message[]>(latest?.messages ?? []);
@@ -29,9 +30,14 @@ export function ChatPanel({ paperId, firstChats, latest, onShow }: Props) {
   const question = useRef<HTMLDialogElement>(null);
   const busy = asking !== null || loading;
 
+  // Scroll to a new message, but keep the place when somebody only comes back to this tab.
+  const scrolledFor = useRef<unknown[]>([]);
   useEffect(() => {
+    const [oldMessages, oldAsking] = scrolledFor.current;
+    if (!visible || (oldMessages === messages && oldAsking === asking)) return;
+    scrolledFor.current = [messages, asking];
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages, asking]);
+  }, [messages, asking, visible]);
 
   async function refreshChats() {
     const answer = await request<ChatList>(`conversations?limit=100&document_id=${paperId}`);

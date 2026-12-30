@@ -32,3 +32,51 @@ export type Message = {
 export type ChatInfo = { id: string; title: string | null };
 export type ChatList = { items: ChatInfo[]; total: number };
 export type Chat = ChatInfo & { messages: Message[] };
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed";
+
+export type Point = { text: string; citations: number[] };
+export type Concept = { name: string; explanation: string; citations: number[] };
+export type AnalysisResult = {
+  summary: Point[];
+  problem: Point[];
+  main_ideas: Point[];
+  method: Point[];
+  results: Point[];
+  limitations: Point[];
+  concepts: Concept[];
+  citations: Citation[];
+};
+export type Analysis = {
+  status: JobStatus | "not_started";
+  failure_reason: string | null;
+  result: AnalysisResult | null; // the last good one, also while a new one is being made
+};
+
+export type LessonPart = Point & { source: "paper" | "background" };
+export type FormulaInfo = {
+  latex: string;
+  meaning: string;
+  symbols: { symbol: string; meaning: string }[];
+  citations: number[];
+};
+export type LessonText = {
+  idea: LessonPart;
+  know_first: LessonPart[];
+  steps: { title: string; parts: LessonPart[] }[];
+  formulas: FormulaInfo[];
+  example: string | null;
+  common_mistake: string | null;
+  questions: { question: string; answer: string }[];
+  citations: Citation[];
+};
+export type LessonInfo = { id: string; concept: string; status: JobStatus; failure_reason: string | null };
+export type LessonList = { items: LessonInfo[]; total: number };
+export type Lesson = LessonInfo & { result: LessonText | null };
+
+export type Animation = {
+  status: JobStatus;
+  failure_reason: string | null;
+  warning: string | null; // set when an AI wrote the animation
+  problems: string[]; // small mistakes that the check of the pictures found
+};

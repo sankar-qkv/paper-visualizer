@@ -23,7 +23,7 @@ type Box = { left: number; top: number; width: number; height: number };
 export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props) {
   const [near, setNear] = useState(false);
   const [textDivs, setTextDivs] = useState<HTMLElement[] | null>(null);
-  const [boxes, setBoxes] = useState<Box[]>([]);
+  const [drawn, setDrawn] = useState<{ marks?: Mark[]; boxes: Box[] }>({ boxes: [] });
   const page = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -47,6 +47,7 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
     const container = text.current!;
     (async () => {
       const source = await pdf.getPage(number);
+      const words = await source.getTextContent();
       if (stopped || !picture.current) return;
       const sharpness = Math.min(window.devicePixelRatio || 1, SHARPEST);
       const viewport = source.getViewport({ scale: scale * sharpness });
@@ -54,13 +55,13 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
       picture.current.height = Math.floor(viewport.height);
       drawing = source.render({ canvas: picture.current, viewport });
       layer = new TextLayer({
-        textContentSource: await source.getTextContent(),
+        textContentSource: words,
         container,
         viewport: source.getViewport({ scale }),
       });
-      if (stopped) return drawing.cancel();
-      await Promise.all([drawing.promise, layer.render()]);
-      if (!stopped) setTextDivs(layer.textDivs);
+      const { textDivs } = layer;
+      // The marks need only the text, so they do not wait for the picture.
+      await Promise.all([drawing.promise, layer.render().then(() => !stopped && setTextDivs(textDivs))]);
     })().catch(() => {}); // cancelled, or a damaged page that stays empty
     return () => {
       stopped = true;
@@ -73,7 +74,7 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
 
   // Ask the browser where the marked letters are.
   useEffect(() => {
-    if (!textDivs || !marks?.length || !page.current) return setBoxes([]);
+    if (!textDivs || !marks?.length || !page.current) return setDrawn({ boxes: [] });
     const corner = page.current.getBoundingClientRect();
     const found: Box[] = [];
     for (const { piece, start, end } of marks) {
@@ -85,13 +86,14 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
       const { left, top, width, height } = range.getBoundingClientRect();
       if (width > 0) join(found, { left: left - corner.left, top: top - corner.top, width, height });
     }
-    setBoxes(found);
+    setDrawn({ marks, boxes: found });
   }, [textDivs, marks]);
 
   const firstMark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (boxes.length && firstMark.current) onMark(firstMark.current);
-  }, [boxes, onMark]);
+    // Not for boxes of the citation before this one, which are still there for a moment.
+    if (drawn.marks === marks && drawn.boxes.length && firstMark.current) onMark(firstMark.current);
+  }, [drawn, marks, onMark]);
 
   return (
     <div
@@ -101,7 +103,7 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
       style={{ width: size.width * scale, height: size.height * scale, "--total-scale-factor": scale } as CSSProperties}
     >
       {near && <canvas ref={picture} role="img" aria-label={`Page ${number}`} className="absolute inset-0 size-full" />}
-      {boxes.map((box, index) => (
+      {drawn.boxes.map((box, index) => (
         <span
           key={index}
           ref={index === 0 ? firstMark : undefined}

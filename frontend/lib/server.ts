@@ -69,7 +69,15 @@ export async function signIn(details: string): Promise<Response> {
 
 export const JSON_TYPE = { "Content-Type": "application/json" };
 
-const KEEP = ["content-type", "content-length", "content-disposition", "cache-control", "x-content-type-options"];
+const KEEP = [
+  "content-type",
+  "content-length",
+  "content-disposition",
+  "content-range", // these two let a video jump to another place
+  "accept-ranges",
+  "cache-control",
+  "x-content-type-options",
+];
 
 /** Give an answer from FastAPI to the browser. Files are passed on piece by piece. */
 export function pass(response: Response): Response {

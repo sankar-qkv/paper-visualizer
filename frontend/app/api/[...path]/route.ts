@@ -12,7 +12,7 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   if (changes && !fromOurSite(request)) return problem(403, "This request came from another website");
 
   const headers = new Headers();
-  for (const name of ["content-type", "content-length"]) {
+  for (const name of ["content-type", "content-length", "range"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
