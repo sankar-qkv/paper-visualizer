@@ -16,7 +16,6 @@ logger = logging.getLogger(__name__)
 
 Result = TypeVar("Result", bound=BaseModel)
 
-URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 RETRY_AFTER = 1  # seconds. Gemini is often busy only for a moment.
 client = httpx.Client()
 
@@ -144,7 +143,7 @@ def ask(
 
 
 def _send(body: dict, timeout: int, model: str) -> httpx.Response:
-    url = URL.format(model=model)
+    url = f"{settings.gemini_url}/v1beta/models/{model}:generateContent"
     # In a header and not in the address, because addresses end up in logs.
     headers = {"x-goog-api-key": settings.gemini_api_key.get_secret_value()}
     for last_try in (False, True):

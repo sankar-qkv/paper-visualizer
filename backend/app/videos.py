@@ -3,7 +3,7 @@
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -78,9 +78,17 @@ def read_animation(video: OwnedVideo):
 
 
 @router.get("/video", response_class=StreamingResponse)
-def read_video(video: OwnedVideo, explanation: OwnedExplanation, db: Database):
+def read_video(
+    video: OwnedVideo,
+    explanation: OwnedExplanation,
+    db: Database,
+    part: Annotated[str | None, Header(alias="Range")] = None,
+):
+    """The video itself. Browsers ask for parts of it, so that people can jump to another place."""
     if video.status != "succeeded":
         raise HTTPException(status.HTTP_409_CONFLICT, "This animation is not ready")
     key, file_name = video.storage_key, f"{explanation.concept}.mp4"
     db.commit()  # give the database connection back, because a slow download can take minutes
-    return send_file(key, file_name, "video/mp4")
+    answer = send_file(key, file_name, "video/mp4", part)
+    answer.headers["Accept-Ranges"] = "bytes"  # tells the browser that it may ask for parts
+    return answer

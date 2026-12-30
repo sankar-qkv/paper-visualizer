@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, BinaryIO
@@ -190,10 +191,21 @@ def read_file(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
     return send_file(key, file_name, "application/pdf")
 
 
-def send_file(key: str, file_name: str, media_type: str) -> StreamingResponse:
+# One piece, such as "bytes=0-99", "bytes=100-" or "bytes=-100" (the last 100). Anything else gets the whole file.
+ONE_PART = re.compile(r"bytes=(\d+-\d*|-\d+)")
+
+
+def send_file(key: str, file_name: str, media_type: str, part: str | None = None) -> StreamingResponse:
+    """Send a file, or only the part of it that the browser asked for."""
+    place = None
     try:
-        body, size = storage.open_file(key)
-    except (BotoCoreError, ClientError):
+        if part and ONE_PART.fullmatch(part):
+            body, size, place = storage.open_part(key, part)
+        else:
+            body, size = storage.open_file(key)
+    except (BotoCoreError, ClientError) as error:
+        if isinstance(error, ClientError) and error.response["Error"]["Code"] == "InvalidRange":
+            raise HTTPException(status.HTTP_416_RANGE_NOT_SATISFIABLE, "The file has no such part") from None
         raise storage_unavailable("open") from None
 
     def parts():
@@ -207,7 +219,10 @@ def send_file(key: str, file_name: str, media_type: str) -> StreamingResponse:
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
     }
-    return StreamingResponse(parts(), media_type=media_type, headers=headers)
+    if place:
+        headers["Content-Range"] = place
+    code = status.HTTP_206_PARTIAL_CONTENT if place else status.HTTP_200_OK
+    return StreamingResponse(parts(), code, media_type=media_type, headers=headers)
 
 
 @router.patch("/{document_id}", response_model=DocumentResponse)

@@ -20,6 +20,8 @@ node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+frontend/public/pdfjs/
+frontend/e2e/results/
 
 # Editor and system files
 .vscode/

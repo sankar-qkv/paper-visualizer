@@ -36,5 +36,11 @@ def open_file(key: str) -> tuple[StreamingBody, int]:
     return reply["Body"], reply["ContentLength"]
 
 
+def open_part(key: str, part: str) -> tuple[StreamingBody, int, str]:
+    """Return a piece of a file, its size and its place, such as "bytes 0-99/5000"."""
+    reply = s3.get_object(Bucket=settings.s3_bucket, Key=key, Range=part)
+    return reply["Body"], reply["ContentLength"], reply["ContentRange"]
+
+
 def delete_file(key: str) -> None:
     s3.delete_object(Bucket=settings.s3_bucket, Key=key)

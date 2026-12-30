@@ -233,3 +233,20 @@ def test_only_animations_use_the_queue_for_videos():
     assert queue(worker.make_animation_job) == "rendering"
     others = (worker.parse_pdf_job, worker.analyze_paper_job, worker.explain_concept_job)
     assert {queue(task) for task in others} == {"ingestion"}
+
+
+def test_a_browser_can_ask_for_a_part_of_the_video(client, owner, studio):
+    studio.choices = [SOFTMAX]
+    make(client, owner)
+    asha, _, url = owner
+
+    def part(wanted):
+        answer = client.get(f"{url}/animation/video", headers={**asha, "Range": wanted})
+        return answer.status_code, answer.content, answer.headers.get("content-range")
+
+    assert watch(client, owner).headers["accept-ranges"] == "bytes"
+    assert part("bytes=0-2") == (206, b"our", "bytes 0-2/13")
+    assert part("bytes=4-") == (206, b"own video", "bytes 4-12/13")
+    assert part("bytes=-5") == (206, b"video", "bytes 8-12/13")
+    assert part("bytes=99-")[0] == 416
+    assert part("nonsense") == (200, b"our own video", None)

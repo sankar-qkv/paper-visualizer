@@ -26,6 +26,8 @@ class Settings(BaseSettings):
 
     # Writes the answers. Without a key, everything else still works.
     gemini_api_key: SecretStr | None = None  # SecretStr hides the value if settings are ever printed
+    # The journey test puts its own stand-in here. The key is sent to this address, so only change it for tests.
+    gemini_url: str = "https://generativelanguage.googleapis.com"
     # The bigger Flash models were often too busy on the free tier. This one answered every time.
     gemini_model: str = "gemini-3.5-flash-lite"
     # Writes Manim code. Better at it, but the free tier allows only 20 requests a day.
