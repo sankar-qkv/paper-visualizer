@@ -11,9 +11,12 @@ s3 = boto3.client(
     endpoint_url=settings.s3_endpoint_url,
     aws_access_key_id=settings.s3_access_key,
     aws_secret_access_key=settings.s3_secret_key,
-    region_name="us-east-1",
+    region_name=settings.s3_region,
     config=Config(
         s3={"addressing_style": "path"},
+        # Newer versions add a checksum that not every S3 service understands.
+        request_checksum_calculation="when_required",
+        response_checksum_validation="when_required",
         connect_timeout=5,
         read_timeout=60,
         retries={"total_max_attempts": 2},

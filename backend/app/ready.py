@@ -35,7 +35,9 @@ def search() -> None:
     httpx.get(f"{settings.qdrant_url}/readyz", timeout=2).raise_for_status()
 
 
-CHECKS = {"database": database, "storage": storage, "queue": queue, "search": search}
+CHECKS = {"database": database, "storage": storage}
+if not settings.online:
+    CHECKS |= {"queue": queue, "search": search}
 
 
 @router.get("/ready")

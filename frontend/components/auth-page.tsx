@@ -25,7 +25,7 @@ const TEXT = {
   },
 };
 
-export function AuthPage({ mode }: { mode: keyof typeof TEXT }) {
+export function AuthPage({ mode, hasDemo = false }: { mode: keyof typeof TEXT; hasDemo?: boolean }) {
   const text = TEXT[mode];
   const isNew = mode === "register";
   const sheet = useRef<HTMLDivElement>(null);
@@ -37,7 +37,16 @@ export function AuthPage({ mode }: { mode: keyof typeof TEXT }) {
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError(null);
-    const failed = await send(`auth/${mode}`, "POST", { email: form.get("email"), password: form.get("password") });
+    enter(await send(`auth/${mode}`, "POST", { email: form.get("email"), password: form.get("password") }));
+  }
+
+  async function tryDemo() {
+    setBusy(true);
+    setError(null);
+    enter(await send("auth/demo", "POST"));
+  }
+
+  function enter(failed: string | null) {
     if (!failed) {
       window.location.assign("/");
       return;
@@ -96,6 +105,11 @@ export function AuthPage({ mode }: { mode: keyof typeof TEXT }) {
               {busy ? text.busy : text.button}
             </button>
           </form>
+          {hasDemo && (
+            <button className="button-line mt-3 w-full" onClick={tryDemo} disabled={busy}>
+              Try the demo, no account needed
+            </button>
+          )}
           <p className="mt-4 text-sm text-soft">
             {text.other}{" "}
             <Link className="link" href={text.href}>
@@ -104,7 +118,7 @@ export function AuthPage({ mode }: { mode: keyof typeof TEXT }) {
           </p>
           {isNew && (
             <p className="mt-2 text-sm text-soft">
-              Your questions and papers are sent to Google Gemini.{" "}
+              You must be 18 or older. Your questions and papers are sent to Google Gemini.{" "}
               <Link className="link" href="/privacy">What we store</Link>
             </p>
           )}

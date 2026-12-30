@@ -3,7 +3,12 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+options = {"connect_timeout": 5}
+if settings.online:
+    # Many short programs share a few connections there, so nothing may be remembered between two commands.
+    options["prepare_threshold"] = None
+
+engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=300, connect_args=options)
 SessionLocal = sessionmaker(bind=engine)
 
 

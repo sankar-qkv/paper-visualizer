@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AddPaper } from "@/components/add-paper";
 import { Art } from "@/components/art";
+import { useMe } from "@/components/me";
 import { PaperCard } from "@/components/paper-card";
 import { request } from "@/lib/client";
 import type { Paper, PaperList } from "@/lib/types";
@@ -19,6 +21,7 @@ export function Library({ first, lastOpened }: { first: PaperList; lastOpened?: 
   const [found, setFound] = useState<string | null>(null); // a paper that was already here when it was added again
   const [slow, setSlow] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const me = useMe();
   const waitingSince = useRef(new Map<string, number>());
 
   const change = useCallback((id: string, changes: Partial<Paper>) => {
@@ -90,14 +93,23 @@ export function Library({ first, lastOpened }: { first: PaperList; lastOpened?: 
 
   return (
     <>
-      <h1 className="text-4xl md:text-[2.6rem]">Your papers</h1>
-      <AddPaper onAdded={added} />
+      <h1 className="text-4xl md:text-[2.6rem]">{me.is_demo ? "Papers in the demo" : "Your papers"}</h1>
+      {me.is_demo ? (
+        <p className="mt-5 max-w-[62ch] text-soft">
+          Open a paper to see its overview, lessons and videos, or ask it a question.{" "}
+          <Link className="link" href="/register">Create a free account</Link> to add your own papers.
+        </p>
+      ) : (
+        <AddPaper onAdded={added} />
+      )}
 
       {papers.length === 0 ? (
         <div className="mt-10 overflow-hidden rounded-2xl bg-desk">
           <Art seed="empty library" kind="arcs" part="0 30 640 270" fit="contain" className="picture h-52 w-full md:h-64" />
           <p className="p-6 text-soft md:p-8">
-            No papers yet. Add your first one above, and it will be ready to ask in a moment.
+            {me.is_demo
+              ? "The demo has no papers yet."
+              : "No papers yet. Add your first one above, and it will be ready to ask in a moment."}
           </p>
         </div>
       ) : (
@@ -106,7 +118,7 @@ export function Library({ first, lastOpened }: { first: PaperList; lastOpened?: 
             <PaperCard
               key={paper.id}
               paper={paper}
-              large={paper === large ? (paper.id === lastOpened ? "Continue reading" : "Your newest paper") : undefined}
+              large={paper === large ? (paper.id === lastOpened ? "Continue reading" : (me.is_demo ? "Start here" : "Your newest paper")) : undefined}
               isFound={paper.id === found}
               isSlow={paper.status === "uploaded" && slow.includes(paper.id)}
               onChange={change}

@@ -10,7 +10,8 @@
     "start": "next start --hostname localhost",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings --test lib/*.test.ts",
-    "test:journey": "node e2e/run.mjs"
+    "test:journey": "node e2e/run.mjs",
+    "test:online": "node e2e/run.mjs --online"
   },
   "dependencies": {
     "katex": "^0.19.5",

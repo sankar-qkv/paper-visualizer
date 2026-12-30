@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app import limits
+from app.config import settings
 from app.database import get_db
 from app.documents import send_file
 from app.explanations import OwnedExplanation
@@ -33,7 +34,14 @@ def get_owned_video(explanation: OwnedExplanation, db: Database) -> Video:
 OwnedVideo = Annotated[Video, Depends(get_owned_video)]
 
 
-@router.post("", response_model=VideoResponse, status_code=status.HTTP_202_ACCEPTED)
+def can_make_videos() -> None:
+    if settings.online:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "New animations can only be made on the owner's computer")
+
+
+@router.post(
+    "", response_model=VideoResponse, status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(can_make_videos)]
+)
 def start_animation(explanation: OwnedExplanation, db: Database, response: Response):
     """Make the animation of a lesson, or try again if it failed. A lesson has one animation."""
     explanation_id = explanation.id

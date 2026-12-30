@@ -4,7 +4,10 @@ from typing import BinaryIO
 
 from pypdf import PdfReader
 
-MAX_PDF_BYTES = 50 * 1024 * 1024
+from app.config import settings
+
+# Online there is only 1 GB for all papers. Uploads must be even smaller there: Vercel refuses more than 4.5 MB.
+MAX_PDF_BYTES = (20 if settings.online else 50) * 1024 * 1024
 
 
 class InvalidPdf(Exception):

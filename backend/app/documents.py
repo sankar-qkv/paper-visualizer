@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app import embeddings, limits, storage, vectors
 from app.answers import answer_question
-from app.auth import CurrentUser
+from app.auth import CurrentUser, is_demo
 from app.database import get_db
 from app.jobs import reset
 from app.leftovers import clean_up
@@ -309,10 +309,10 @@ def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[
 
 
 @router.post("/{document_id}/ask", response_model=AnswerResponse)
-def ask_document(document: OwnedDocument, data: AskRequest, db: Annotated[Session, Depends(get_db)]):
+def ask_document(document: OwnedDocument, data: AskRequest, user: CurrentUser, db: Annotated[Session, Depends(get_db)]):
     """Answer a question from this paper, with citations that were checked against its text."""
     try:
-        with limits.one_question(db, document.owner_id):
+        with limits.one_question(db, user.id, limits.DEMO_QUESTIONS if is_demo(user) else None):
             return answer_from_paper(db, document, data.question)
     except LlmUnavailable as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None

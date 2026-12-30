@@ -5,7 +5,7 @@ import pytest
 from qdrant_client.http.exceptions import ResponseHandlingException
 from sqlalchemy import delete, select
 
-from app import embeddings, search, vectors, worker
+from app import embeddings, search, vectors, vectors_qdrant, worker
 from app.config import settings
 from app.models import Chunk, Job
 from tests.test_pdf_text import make_paper
@@ -22,8 +22,8 @@ def ask(client, headers, url, question="purple elephants", **more):
 
 def vector_ids(url):
     """The ids Qdrant holds for one document."""
-    mine = vectors.models.Filter(must=[vectors._is("document_id", url.split("/")[-1])])
-    points, _ = vectors.client.scroll(settings.qdrant_collection, scroll_filter=mine, limit=1000)
+    mine = vectors_qdrant.models.Filter(must=[vectors_qdrant._is("document_id", url.split("/")[-1])])
+    points, _ = vectors_qdrant.client.scroll(settings.qdrant_collection, scroll_filter=mine, limit=1000)
     return {str(point.id) for point in points}
 
 
@@ -33,7 +33,7 @@ def qdrant_is_down(monkeypatch):
         raise ResponseHandlingException(httpx.ConnectError("down"))
 
     with monkeypatch.context() as patch:
-        patch.setattr(vectors.client, "collection_exists", fail)
+        patch.setattr(vectors_qdrant.client, "collection_exists", fail)
         yield patch
 
 

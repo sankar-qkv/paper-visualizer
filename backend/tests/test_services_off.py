@@ -5,7 +5,7 @@ from botocore.exceptions import EndpointConnectionError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
-from app import ready, storage, vectors, worker
+from app import ready, storage, vectors, vectors_qdrant, worker
 from app.database import get_db
 from app.leftovers import clean_up
 from app.main import app
@@ -31,8 +31,8 @@ def left(db):
 
 
 def vectors_of(document_id):
-    mine = vectors.models.Filter(must=[vectors._is("document_id", document_id)])
-    return vectors.client.count(vectors.settings.qdrant_collection, count_filter=mine).count
+    mine = vectors_qdrant.models.Filter(must=[vectors_qdrant._is("document_id", document_id)])
+    return vectors_qdrant.client.count(vectors_qdrant.settings.qdrant_collection, count_filter=mine).count
 
 
 def test_a_paper_is_deleted_at_once_and_its_files_later(client, sign_in, db, monkeypatch):

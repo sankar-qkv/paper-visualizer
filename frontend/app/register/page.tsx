@@ -7,6 +7,7 @@ import { getUser } from "@/lib/server";
 export const metadata: Metadata = { title: "Create an account" };
 
 export default async function RegisterPage() {
-  if (await getUser()) redirect("/");
+  const user = await getUser();
+  if (user && !user.is_demo) redirect("/"); // somebody in the demo may still sign in
   return <AuthPage mode="register" />;
 }

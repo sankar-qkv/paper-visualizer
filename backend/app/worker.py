@@ -81,6 +81,8 @@ def queue_animation(job_id: uuid.UUID) -> None:
 
 def _queue(task: Task, job_id: uuid.UUID) -> None:
     """Send the message after the job is saved. If Redis is down, the caretaker sends it later."""
+    if settings.online:
+        return  # no queue there. Our website calls app.work right after this.
     try:
         task.delay(str(job_id))
     except Exception:

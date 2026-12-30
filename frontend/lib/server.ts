@@ -5,10 +5,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
+import type { User } from "@/lib/types";
+
 const API = process.env.PAPERMOTION_API_URL ?? "http://127.0.0.1:8000";
 const COOKIE = "papermotion_session";
 
-export type User = { id: string; email: string };
+/** Online there is no worker, so this website starts the work itself, and there is a demo. Vercel sets VERCEL. */
+export const ONLINE = Boolean(process.env.PAPERMOTION_ONLINE ?? process.env.VERCEL);
 
 /** Send a request to FastAPI, with the token of the person who is signed in. */
 export async function callApi(path: string, init: RequestInit = {}): Promise<Response> {
@@ -60,7 +63,14 @@ export function fromOurSite(request: Request): boolean {
 
 /** Sign in and keep the token in the cookie. The browser is only told that it worked. */
 export async function signIn(details: string): Promise<Response> {
-  const response = await callApi("auth/login", { method: "POST", body: details, headers: JSON_TYPE });
+  return keepToken(await callApi("auth/login", { method: "POST", body: details, headers: JSON_TYPE }));
+}
+
+export async function openDemo(): Promise<Response> {
+  return keepToken(await callApi("auth/demo", { method: "POST" }));
+}
+
+async function keepToken(response: Response): Promise<Response> {
   if (!response.ok) return pass(response);
   const { access_token, expires_at } = await response.json();
   await saveToken(access_token, expires_at);

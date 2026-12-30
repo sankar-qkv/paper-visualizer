@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 TIME_LIMIT = 120  # seconds
 MEMORY_LIMIT = 1024 * 1024 * 1024
 # A book of 500 pages has about 1.5 million. More would keep the worker busy for too long afterwards.
-MAX_LETTERS = 2_000_000
+MAX_LETTERS = 2_000_000 if "VERCEL" not in os.environ else 400_000  # online, one job has only 5 minutes
 TOO_HARD = "This PDF is too complicated to read"
 
 # All that Python needs to start. Everything else, such as our passwords, stays here.
-KEEP = {"PATH", "PYTHONPATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "LD_LIBRARY_PATH"}
+KEEP = {"PATH", "PYTHONPATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "LD_LIBRARY_PATH", "VERCEL"}
 
 
 @dataclass
@@ -40,7 +40,9 @@ def read_pdf(data: bytes) -> ReadPaper:
             capture_output=True,
             timeout=TIME_LIMIT,
             cwd=Path(__file__).parents[1],
-            env={name: value for name, value in os.environ.items() if name.upper() in KEEP},
+            env={name: value for name, value in os.environ.items() if name.upper() in KEEP}
+            # On Vercel the packages are not where Python usually looks.
+            | {"PYTHONPATH": os.pathsep.join(path for path in sys.path if path)},
         )
     except subprocess.TimeoutExpired:
         raise ParseError(TOO_HARD) from None

@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Art } from "@/components/art";
 import { Confirm } from "@/components/confirm";
+import { useMe } from "@/components/me";
 import { request } from "@/lib/client";
 import type { Paper } from "@/lib/types";
 
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export function PaperCard({ paper, large, isFound, isSlow, onChange, onRemove }: Props) {
+  const { is_demo: isDemo } = useMe();
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +119,7 @@ export function PaperCard({ paper, large, isFound, isSlow, onChange, onRemove }:
             )}
             <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 ${large ? "mt-5" : "mt-auto pt-2"}`}>
               <Status paper={paper} />
-              <div className="-mr-3 ml-auto flex">
+              {!isDemo && <div className="-mr-3 ml-auto flex">
                 {(paper.status === "failed" || isSlow) && (
                   <button className="button-quiet text-ink" onClick={readAgain} disabled={busy}>Try again</button>
                 )}
@@ -137,7 +139,7 @@ export function PaperCard({ paper, large, isFound, isSlow, onChange, onRemove }:
                 >
                   Delete
                 </button>
-              </div>
+              </div>}
             </div>
           </>
         )}

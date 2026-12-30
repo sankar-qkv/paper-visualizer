@@ -35,3 +35,7 @@ backend/trials/results/
 
 # Measurements: can be made again
 backend/evals/results/
+
+# The search model: downloaded when Vercel builds the app
+backend/model/
+.vercel/

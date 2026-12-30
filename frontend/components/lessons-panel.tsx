@@ -6,6 +6,7 @@ import { Art } from "@/components/art";
 import { AnimationPart } from "@/components/animation";
 import { Confirm } from "@/components/confirm";
 import { LessonView } from "@/components/lesson";
+import { useMe } from "@/components/me";
 import { Progress } from "@/components/progress";
 import type { OnShow } from "@/components/sources";
 import { kindFor } from "@/lib/art";
@@ -21,6 +22,7 @@ const STATUS: Record<JobStatus, string> = {
 
 export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: OnShow }) {
   const { list, open, busy, error } = lessons;
+  const { is_demo: isDemo } = useMe();
   const [concept, setConcept] = useState("");
   const question = useRef<HTMLDialogElement>(null);
   const problem = error && <p role="alert" className="text-wrong">{error}</p>;
@@ -35,7 +37,9 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
       <div className="grid grid-cols-1 gap-6 px-6 pt-3 pb-10">
         <div className="-mx-3 -mb-3 flex justify-between gap-2">
           <button className="button-quiet" onClick={lessons.close}>All lessons</button>
-          <button className="button-quiet" onClick={() => question.current?.showModal()} disabled={busy}>Delete</button>
+          {!isDemo && (
+            <button className="button-quiet" onClick={() => question.current?.showModal()} disabled={busy}>Delete</button>
+          )}
         </div>
         <h2 className="text-3xl leading-tight wrap-anywhere">{open.concept}</h2>
         {problem}
@@ -70,7 +74,7 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
 
   return (
     <div className="grid grid-cols-1 gap-6 px-6 pt-5 pb-10">
-      <form onSubmit={submit}>
+      {!isDemo && <form onSubmit={submit}>
         <label htmlFor="concept" className="font-serif text-2xl font-medium">What should be explained?</label>
         <div className="field-group mt-3 flex gap-1.5 bg-room">
           <input
@@ -85,7 +89,7 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
           />
           <button className="button" disabled={busy || concept.trim().length < 2}>Explain</button>
         </div>
-      </form>
+      </form>}
       {problem}
       {list.length === 0 ? (
         <>

@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { send } from "@/lib/client";
 
-export function SignOut() {
+export function SignOut({ label = "Sign out" }: { label?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,7 +23,7 @@ export function SignOut() {
     <>
       {error && <span role="alert" className="text-sm text-wrong">{error}</span>}
       <button className="button-quiet" onClick={signOut} disabled={busy}>
-        Sign out
+        {label}
       </button>
     </>
   );

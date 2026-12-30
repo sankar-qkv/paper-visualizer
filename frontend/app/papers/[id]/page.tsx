@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { Header } from "@/components/header";
+import { MeProvider } from "@/components/me";
 import { Workspace } from "@/components/workspace";
 import { callApi, requireUser } from "@/lib/server";
 import type { Analysis, Chat, ChatList, LessonList, Paper } from "@/lib/types";
@@ -29,6 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function PaperPage({ params }: Props) {
+  const user = await requireUser();
   const paper = await loadPaper((await params).id);
   const [chats, analysis, lessons] = await Promise.all([
     load<ChatList>(`conversations?limit=100&document_id=${paper.id}`),
@@ -38,8 +40,10 @@ export default async function PaperPage({ params }: Props) {
   const latest = chats.items[0] ? await load<Chat>(`conversations/${chats.items[0].id}?limit=200`) : null;
   return (
     <div className="flex h-dvh flex-col">
-      <Header title={paper.title} />
-      <Workspace paper={paper} chats={chats.items} latest={latest} analysis={analysis} lessons={lessons.items} />
+      <Header title={paper.title} isDemo={user.is_demo} />
+      <MeProvider user={user}>
+        <Workspace paper={paper} chats={chats.items} latest={latest} analysis={analysis} lessons={lessons.items} />
+      </MeProvider>
     </div>
   );
 }

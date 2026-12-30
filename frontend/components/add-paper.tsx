@@ -2,14 +2,17 @@
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { useMe } from "@/components/me";
 import { request } from "@/lib/client";
 import type { Paper } from "@/lib/types";
 
-const LARGEST = 50 * 1024 * 1024; // the same limit as in FastAPI, which makes the real check
+// In MB. On the PC the same limit as in FastAPI, which makes the real check. Vercel lets nothing over 4.5 MB in.
+const LARGEST = { pc: 50, online: 4 };
 
 type Message = { text: string; isError: boolean };
 
 export function AddPaper({ onAdded }: { onAdded: (paper: Paper, isNew: boolean) => void }) {
+  const largest = useMe().can_make_videos ? LARGEST.pc : LARGEST.online;
   const [busy, setBusy] = useState<"file" | "arxiv" | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -32,7 +35,7 @@ export function AddPaper({ onAdded }: { onAdded: (paper: Paper, isNew: boolean) 
 
   async function addFile(file: File | undefined) {
     if (!file || busy) return;
-    const mistake = whatIsWrong(file);
+    const mistake = whatIsWrong(file, largest);
     if (mistake) return setMessage({ text: mistake, isError: true });
     const form = new FormData();
     form.set("file", file);
@@ -114,7 +117,7 @@ export function AddPaper({ onAdded }: { onAdded: (paper: Paper, isNew: boolean) 
         </div>
       </div>
       <p className="mt-2.5 text-sm text-soft">
-        {dragging ? "Let go to add this PDF." : <><span className="max-sm:hidden">You can also drop a PDF anywhere on this page. </span>Up to 50 MB.</>}
+        {dragging ? "Let go to add this PDF." : <><span className="max-sm:hidden">You can also drop a PDF anywhere on this page. </span>Up to {largest} MB.{largest === LARGEST.online && " Papers from arXiv may be larger."}</>}
       </p>
       <p role="status" className={`text-sm ${message ? "mt-3" : ""} ${message?.isError ? "text-wrong" : ""}`}>
         {message?.text}
@@ -123,9 +126,10 @@ export function AddPaper({ onAdded }: { onAdded: (paper: Paper, isNew: boolean) 
   );
 }
 
-function whatIsWrong(file: File): string | null {
+function whatIsWrong(file: File, largest: number): string | null {
   if (!file.name.toLowerCase().endsWith(".pdf")) return "Only PDF files can be added.";
   if (file.size === 0) return "This file is empty.";
-  if (file.size > LARGEST) return `This file has ${Math.ceil(file.size / 1024 / 1024)} MB. The limit is 50 MB.`;
+  const size = file.size / 1024 / 1024;
+  if (size > largest) return `This file has ${size.toFixed(1)} MB. The limit is ${largest} MB.`;
   return null;
 }

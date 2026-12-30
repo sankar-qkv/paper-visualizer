@@ -1,5 +1,12 @@
 // What FastAPI sends us. See backend/app/schemas.py.
 
+export type User = {
+  id: string;
+  email: string;
+  is_demo: boolean; // shared by all visitors, and may only look around
+  can_make_videos: boolean; // false online, where new videos cannot be made
+};
+
 export type Paper = {
   id: string;
   title: string;

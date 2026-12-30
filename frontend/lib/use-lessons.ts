@@ -6,6 +6,8 @@ import { usePolling } from "@/lib/use-polling";
 
 export const isWaiting = (status: JobStatus | "not_started") => status === "queued" || status === "running";
 
+const sameWords = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).join(" ");
+
 export type Lessons = ReturnType<typeof useLessons>;
 
 /** The lessons of a paper, and the one that is open. Shared, because the overview can start a lesson too. */
@@ -49,7 +51,13 @@ export function useLessons(paperId: string, first: LessonInfo[]) {
     return answer.ok;
   }
 
+  /** The lesson that is ready for this concept. "Self-Attention" and "self attention" are the same. */
+  function ready(concept: string) {
+    return list.find((lesson) => lesson.status === "succeeded" && sameWords(lesson.concept) === sameWords(concept));
+  }
+
   return {
+    ready,
     list,
     open,
     busy,

@@ -1,0 +1,11 @@
+# Vercel gets only what the API needs to run.
+requirements*.txt
+tests/
+evals/
+trials/
+migrations/
+alembic.ini
+pytest.ini
+*.mp4
+__pycache__/
+model/

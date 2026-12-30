@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { Art } from "@/components/art";
+import { useMe } from "@/components/me";
 import { Progress } from "@/components/progress";
 import { type OnShow, Sources } from "@/components/sources";
 import { request } from "@/lib/client";
@@ -20,9 +21,16 @@ const PARTS = [
   ["Limits", "limitations"],
 ] as const;
 
-type Props = { paperId: string; first: Analysis; onShow: OnShow; onExplain: (concept: string) => void };
+type Props = {
+  paperId: string;
+  first: Analysis;
+  onShow: OnShow;
+  onExplain: (concept: string) => void;
+  canExplain: (concept: string) => boolean;
+};
 
-export function OverviewPanel({ paperId, first, onShow, onExplain }: Props) {
+export function OverviewPanel({ paperId, first, onShow, onExplain, canExplain }: Props) {
+  const { is_demo: isDemo } = useMe();
   const [analysis, setAnalysis] = useState(first);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,17 +77,17 @@ export function OverviewPanel({ paperId, first, onShow, onExplain }: Props) {
         </div>
       )}
       {error && <p role="alert" className="text-wrong">{error}</p>}
-      {result && <Result result={result} onShow={onShow} onExplain={onExplain} />}
-      {status === "succeeded" && (
+      {result && <Result result={result} onShow={onShow} onExplain={onExplain} canExplain={canExplain} />}
+      {status === "succeeded" && !isDemo && (
         <button className="button-line justify-self-start" onClick={start} disabled={busy}>Make it again</button>
       )}
     </div>
   );
 }
 
-type ResultProps = { result: AnalysisResult; onShow: OnShow; onExplain: (concept: string) => void };
+type ResultProps = Pick<Props, "onShow" | "onExplain" | "canExplain"> & { result: AnalysisResult };
 
-function Result({ result, onShow, onExplain }: ResultProps) {
+function Result({ result, onShow, onExplain, canExplain }: ResultProps) {
   return (
     <>
       {PARTS.map(([title, part]) => (
@@ -100,13 +108,13 @@ function Result({ result, onShow, onExplain }: ResultProps) {
                 <p className="col-span-full row-start-2 leading-relaxed wrap-anywhere text-soft">
                   {concept.explanation} <Sources numbers={concept.citations} citations={result.citations} onShow={onShow} />
                 </p>
-                <button
+                {canExplain(concept.name) && <button
                   className="button-quiet -mr-3 font-medium text-link"
                   aria-label={`Explain ${concept.name}`}
                   onClick={() => onExplain(concept.name)}
                 >
                   Explain
-                </button>
+                </button>}
               </li>
             ))}
           </ul>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useMe } from "@/components/me";
 import { Progress } from "@/components/progress";
 import { request } from "@/lib/client";
 import type { Animation } from "@/lib/types";
@@ -10,6 +11,7 @@ import { usePolling } from "@/lib/use-polling";
 
 /** The animation of one lesson: make it, wait for it, watch it. */
 export function AnimationPart({ lessonId, concept }: { lessonId: string; concept: string }) {
+  const { can_make_videos: canMake } = useMe();
   const [animation, setAnimation] = useState<Animation | "none" | null>(null); // null: we do not know yet
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +40,9 @@ export function AnimationPart({ lessonId, concept }: { lessonId: string; concept
     if (answer.ok) setAnimation(answer.data);
     else setError(answer.error);
   }
+
+  // Online, only videos that are ready can be shown.
+  if (!canMake && (animation === "none" || made?.status === "failed")) return null;
 
   return (
     <section aria-label="Animation" className="grid grid-cols-1 gap-3">

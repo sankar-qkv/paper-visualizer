@@ -21,11 +21,13 @@ settings.database_url = test_url.render_as_string(hide_password=False)
 settings.s3_bucket = f"{settings.s3_bucket}-test"
 settings.qdrant_collection = f"{settings.qdrant_collection}-test"
 
-from app import embeddings, llm, vectors, worker  # noqa: E402
+from app import embeddings, llm, vectors_qdrant, worker  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.online import close_tables  # noqa: E402
 from app.pdf_text import parse_pdf  # noqa: E402
 from app.storage import s3  # noqa: E402
+from app.vectors_postgres import make_table  # noqa: E402
 from app.worker import celery_app  # noqa: E402
 
 # Tests run background jobs right away, in the same process, so no Redis is needed.
@@ -43,6 +45,9 @@ def test_database():
         connection.execute(text(f'CREATE DATABASE "{test_url.database}"'))
     admin.dispose()
     command.upgrade(Config(Path(__file__).parents[1] / "alembic.ini"), "head")
+    if settings.online:
+        make_table()
+        close_tables()
     yield
     engine.dispose()
 
@@ -59,7 +64,8 @@ def test_bucket():
 @pytest.fixture(scope="session", autouse=True)
 def test_collection():
     """Start with no vectors from the last run."""
-    vectors.client.delete_collection(settings.qdrant_collection)
+    if not settings.online:
+        vectors_qdrant.client.delete_collection(settings.qdrant_collection)
 
 
 @pytest.fixture(autouse=True)

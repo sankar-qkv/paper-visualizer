@@ -2,10 +2,9 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { FAILS_ONCE } from "./fake-gemini.mjs";
 import { makePaper } from "./paper.mjs";
+import { ask, PASSWORD, READY, register, tab } from "./steps";
 
-const PASSWORD = "correct horse battery";
 const NEW_PASSWORD = "a completely new password";
-const READY = { timeout: 90_000 }; // for slow work
 const VIDEO = { timeout: 150_000 };
 
 test("from a new account to a finished animation", async ({ page, browser }) => {
@@ -131,28 +130,11 @@ test("from a new account to a finished animation", async ({ page, browser }) => 
   expect(crashes, "errors in the page").toEqual([]);
 });
 
-async function register(page: Page, email: string) {
-  await page.goto("/register");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("heading", { name: "Your papers" })).toBeVisible();
-}
-
 async function signIn(page: Page, password: string) {
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Email").fill("asha@example.com");
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-}
-
-const tab = (page: Page, name: string) =>
-  page.getByRole("group", { name: "Learn from this paper" }).getByRole("button", { name }).click();
-
-async function ask(page: Page, question: string) {
-  await page.getByLabel("Your question").fill(question);
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
-  await expect(page.getByText("Reading the paper…")).toBeHidden(READY); // the first answer also loads the search models
 }
 
 async function cannotSee(browser: Browser, paper: string, video: string) {

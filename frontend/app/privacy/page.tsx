@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ONLINE } from "@/lib/server";
+
 export const metadata: Metadata = { title: "What we store" };
 
 // Open to everyone, so people can read it before they create an account. Keep it true when the app changes.
@@ -10,7 +12,13 @@ export default function PrivacyPage() {
       <Link href="/" className="font-serif text-xl font-semibold">PaperMotion</Link>
       <h1 className="mt-14 text-4xl">What we store</h1>
 
-      <h2 className="mt-11 text-2xl">On our own server</h2>
+      <h2 className="mt-11 text-2xl">{ONLINE ? "With us" : "On our own server"}</h2>
+      {ONLINE && (
+        <p className="mt-3">
+          The website runs at the company Vercel. The database and the papers are at the company Supabase. In the demo,
+          questions are not saved, but they do go to Google.
+        </p>
+      )}
       <ul className="mt-3 list-disc space-y-2 pl-5 marker:text-soft">
         <li>Your email address.</li>
         <li>A scrambled form of your password. Nobody can read the password from it, and neither can we.</li>
@@ -37,7 +45,7 @@ export default function PrivacyPage() {
       <h2 className="mt-11 text-2xl">How long we keep it</h2>
       <p className="mt-3">
         Until you delete it. When you delete a paper, everything made from it goes too. When you delete your account, all
-        of the above is deleted from our server. If a part of the server is off at that moment, it is deleted as soon as
+        of the above is deleted. If a part of the app is off at that moment, it is deleted as soon as
         that part works again. We cannot delete what Google has already received.
       </p>
       <p className="mt-8"><Link href="/" className="link">Back to PaperMotion</Link></p>

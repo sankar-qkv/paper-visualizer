@@ -1,6 +1,7 @@
 // The full journey test:  npm run test:journey
 // Starts a second, empty PaperMotion with its own database, storage and workers, uses it in a real
-// browser, and removes it again. Your own papers and your own running app are never touched.
+// browser, and removes it again. With --online it starts the version for Vercel and Supabase instead.
+// Your own papers and your own running app are never touched.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, rmSync } from "node:fs";
@@ -22,6 +23,7 @@ const PLAYWRIGHT = join(FRONTEND, "node_modules", "@playwright", "test", "cli.js
 const PREFIX = "papermotion-journey-";
 const MANIM = "manimcommunity/manim:v0.22.1"; // the same as in backend/app/render.py
 
+const ONLINE = process.argv.includes("--online");
 const programs = []; // everything that we started and must stop
 let gemini;
 
@@ -112,7 +114,7 @@ async function run() {
   for (const [file, what] of [[PYTHON, "The Python of the project"], [PLAYWRIGHT, "Playwright (npm install)"]]) {
     if (!existsSync(file)) throw new Error(`${what} is missing: ${file}`);
   }
-  docker("image", "inspect", MANIM, "--format", "ok");
+  if (!ONLINE) docker("image", "inspect", MANIM, "--format", "ok");
   removeContainers();
   rmSync(RESULTS, { recursive: true, force: true });
   mkdirSync(RESULTS, { recursive: true });
@@ -136,13 +138,14 @@ async function run() {
     JOURNEY_URL: `http://localhost:${web}`,
     NEXT_TELEMETRY_DISABLED: "1",
     PYTHONUNBUFFERED: "1",
+    ...(ONLINE && { ONLINE: "true", PAPERMOTION_ONLINE: "1", DEMO_EMAIL: "demo@example.com" }),
   };
 
   console.log("Starting an empty PaperMotion…");
   gemini = await startGemini(geminiPort);
-  container("db", db, 5432, "postgres:18", { POSTGRES_USER: "journey", POSTGRES_PASSWORD: secret, POSTGRES_DB: "journey" });
-  container("redis", redis, 6379, "redis:8");
-  container("qdrant", qdrant, 6333, "qdrant/qdrant:v1.21.0", { QDRANT__TELEMETRY_DISABLED: "true" });
+  container("db", db, 5432, ONLINE ? "pgvector/pgvector:pg17" : "postgres:18", { POSTGRES_USER: "journey", POSTGRES_PASSWORD: secret, POSTGRES_DB: "journey" });
+  if (!ONLINE) container("redis", redis, 6379, "redis:8");
+  if (!ONLINE) container("qdrant", qdrant, 6333, "qdrant/qdrant:v1.21.0", { QDRANT__TELEMETRY_DISABLED: "true" });
   container(
     "storage", s3, 8333, "chrislusf/seaweedfs:4.59",
     { AWS_ACCESS_KEY_ID: "journey", AWS_SECRET_ACCESS_KEY: secret, S3_BUCKET: "journey" },
@@ -155,10 +158,12 @@ async function run() {
   })();
   const services = (async () => {
     await until("PostgreSQL", inside("db", "pg_isready", "-h", "127.0.0.1", "-U", "journey"));
-    await until("Redis", inside("redis", "redis-cli", "ping"));
-    await until("Qdrant", answers(`${env.QDRANT_URL}/readyz`));
+    if (!ONLINE) {
+      await until("Redis", inside("redis", "redis-cli", "ping"));
+      await until("Qdrant", answers(`${env.QDRANT_URL}/readyz`));
+    }
     await until("The storage", answers(`${env.S3_ENDPOINT_URL}/healthz`));
-    await finish(start("migrations", PYTHON, ["-m", "alembic", "upgrade", "head"], BACKEND, env));
+    await finish(start("migrations", PYTHON, ONLINE ? ["-m", "app.online"] : ["-m", "alembic", "upgrade", "head"], BACKEND, env));
   })();
   await Promise.all([website, services]);
 
@@ -166,15 +171,15 @@ async function run() {
   const worker = (queue) =>
     python(`worker-${queue}`, "celery", "-A", "app.worker", "worker", "--pool=solo", "-Q", queue, "-n", `journey-${queue}@%h`, "-l", "info");
   const apiProgram = python("api", "uvicorn", "app.main:app", "--port", String(api));
-  worker("ingestion");
-  worker("rendering");
+  if (!ONLINE) ["ingestion", "rendering"].forEach(worker);
   const site = ["start", "--hostname", "localhost", "-p", String(web)];
   const webProgram = start("website", process.execPath, [NEXT, ...site], FRONTEND, env);
-  await until("The API", answers(`${env.PAPERMOTION_API_URL}/openapi.json`), apiProgram);
+  await until("The API", answers(`${env.PAPERMOTION_API_URL}/health`), apiProgram);
   await until("The website", answers(`${env.JOURNEY_URL}/login`), webProgram);
 
   console.log("Using it like a person would. This takes a minute or two…");
-  const args = [PLAYWRIGHT, "test", "-c", join(HERE, "playwright.config.ts"), ...process.argv.slice(2)];
+  const args = [PLAYWRIGHT, "test", "-c", join(HERE, "playwright.config.ts"), ONLINE ? "online.spec.ts" : "journey.spec.ts"];
+  args.push(...process.argv.slice(2).filter((word) => word !== "--online"));
   const browser = spawn(process.execPath, args, { cwd: FRONTEND, env, stdio: "inherit" });
   return new Promise((resolve) => browser.on("exit", (code) => resolve(code ?? 1)));
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Children, type ReactNode, useEffect, useState } from "react";
 
 import { ChatPanel } from "@/components/chat-panel";
+import { useMe } from "@/components/me";
 import { LessonsPanel } from "@/components/lessons-panel";
 import { OverviewPanel } from "@/components/overview-panel";
 import { rememberPaper } from "@/lib/last-paper";
@@ -28,6 +29,7 @@ export function Workspace({ paper, chats, latest, analysis, lessons: firstLesson
   const [onPaper, setOnPaper] = useState(false); // on a phone, the paper is a tab too
   const lessons = useLessons(paper.id, firstLessons);
   const router = useRouter();
+  const { is_demo: isDemo } = useMe();
 
   useEffect(() => rememberPaper(paper.id), [paper.id]);
 
@@ -82,8 +84,11 @@ export function Workspace({ paper, chats, latest, analysis, lessons: firstLesson
                   onShow={show}
                   onExplain={(concept) => {
                     choose("lessons");
-                    lessons.start(concept);
+                    const ready = lessons.ready(concept);
+                    if (ready) lessons.read(ready.id);
+                    else lessons.start(concept);
                   }}
+                  canExplain={(concept) => !isDemo || lessons.ready(concept) !== undefined}
                 />
               </Panel>
               <Panel visible={tab === "lessons"}>

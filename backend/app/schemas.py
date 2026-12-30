@@ -52,6 +52,11 @@ class UserResponse(BaseModel):
     created_at: datetime
 
 
+class MeResponse(UserResponse):
+    is_demo: bool  # may only look around
+    can_make_videos: bool  # false online, where no Docker exists
+
+
 class DocumentResponse(BaseModel):
     """What an owner sees. The file's location in storage stays private."""
 

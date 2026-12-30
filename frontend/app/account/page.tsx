@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 import { AccountPage } from "@/components/account-page";
 import { Header } from "@/components/header";
@@ -8,6 +9,7 @@ export const metadata: Metadata = { title: "Account" };
 
 export default async function Page() {
   const user = await requireUser();
+  if (user.is_demo) redirect("/register"); // the shared account belongs to nobody
   return (
     <div className="glow min-h-dvh">
       <Header />
