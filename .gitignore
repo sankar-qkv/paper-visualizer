@@ -18,6 +18,8 @@ __pycache__/
 # Node.js: can be rebuilt
 node_modules/
 .next/
+next-env.d.ts
+*.tsbuildinfo
 
 # Editor and system files
 .vscode/

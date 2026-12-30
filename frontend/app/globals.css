@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+/* One idea runs through the design: the yellow of a highlighter pen always means "this is from the paper". */
+@theme {
+  --color-page: #f3f5f8;
+  --color-sheet: #ffffff;
+  --color-ink: #17202e;
+  --color-soft: #56627a;
+  --color-line: #d5dbe5;
+  --color-pen: #1f4fd8;
+  --color-pen-dark: #173da8;
+  --color-highlight: #ffe66b;
+  --color-wrong: #b3261e;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+
+@layer base {
+  html { color-scheme: light; }
+  body { @apply bg-page font-sans text-ink antialiased; }
+  h1, h2 { @apply font-serif; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--color-pen); outline-offset: 2px; }
+  button { cursor: pointer; }
+}
+
+@layer components {
+  .button {
+    @apply rounded-md bg-pen px-4 py-2.5 font-medium text-white hover:bg-pen-dark disabled:cursor-default disabled:opacity-60;
+  }
+  .button-quiet {
+    @apply rounded-md border border-line bg-sheet px-3 py-1.5 text-sm hover:border-soft disabled:cursor-default disabled:opacity-60;
+  }
+  .field { @apply w-full rounded-md border border-line bg-sheet px-3 py-2.5; }
+  .from-paper { background: linear-gradient(transparent 12%, var(--color-highlight) 12% 88%, transparent 88%); }
+}
