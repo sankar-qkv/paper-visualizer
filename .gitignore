@@ -31,6 +31,7 @@ Thumbs.db
 
 # Videos: made by the app
 *.mp4
+!assets/demo.mp4
 backend/trials/results/
 
 # Measurements: can be made again

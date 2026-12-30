@@ -98,6 +98,11 @@ export function Library({ first, lastOpened }: { first: PaperList; lastOpened?: 
         <p className="mt-5 max-w-[62ch] text-soft">
           Open a paper to see its overview, lessons and videos, or ask it a question.{" "}
           <Link className="link" href="/register">Create a free account</Link> to add your own papers.
+          <span className="mt-2 block text-sm">
+            The papers belong to their authors, who share them under the license{" "}
+            <a className="link" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The overviews, lessons and
+            videos were made by an AI.
+          </span>
         </p>
       ) : (
         <AddPaper onAdded={added} />
