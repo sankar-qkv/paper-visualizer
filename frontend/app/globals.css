@@ -1,39 +1,109 @@
 @import "tailwindcss";
 
-/* One idea runs through the design: the yellow of a highlighter pen always means "this is from the paper". */
+/* A dark room, and the paper is the brightest thing in it.
+   Yellow always means "this is from the paper", so nothing else is yellow. */
 @theme {
-  --color-page: #f3f5f8;
-  --color-sheet: #ffffff;
-  --color-ink: #17202e;
-  --color-soft: #56627a;
-  --color-line: #d5dbe5;
-  --color-pen: #1f4fd8;
-  --color-pen-dark: #173da8;
-  --color-highlight: #ffe66b;
-  --color-wrong: #b3261e;
-  --color-done: #1b7f4b;
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --color-room: #1c1122;
+  --color-desk: #291a31;
+  --color-raised: #3a2745;
+  --color-line: #4d3759;
+  --color-edge: #765986;
+  --color-ink: #f8f0f7;
+  --color-soft: #c9b3cf;
+  --color-link: #eac2f3;
+  --color-pale: #f7e8f6;
+  --color-pale-ink: #2b1935;
+  --color-glow: #5c3270;
+  --color-orchid: #d99ae6;
+  --color-coral: #ff9b82;
+  --color-highlight: #f4d758;
+  --color-highlight-ink: #2a2200;
+  --color-paper: #f1efe8;
+  --color-paper-ink: #1d2430;
+  --color-video: #0f172a; /* the background of our animations */
+  --color-wrong: #ffaa9d;
+  --color-done: #93dcae;
+  --ease-smooth: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+/* The two typefaces come from app/layout.tsx. */
+@theme inline {
+  --font-sans: var(--font-hanken), "Segoe UI", system-ui, sans-serif;
+  --font-serif: var(--font-stix), Cambria, Georgia, serif;
 }
 
 @layer base {
-  html { color-scheme: light; }
-  body { @apply bg-page font-sans text-ink antialiased; }
-  h1, h2 { @apply font-serif; text-wrap: balance; }
-  :focus-visible { outline: 2px solid var(--color-pen); outline-offset: 2px; }
+  html { color-scheme: dark; scrollbar-color: var(--color-edge) transparent; }
+  body { @apply min-h-dvh bg-room font-sans text-ink antialiased; }
+  h1, h2, h3 { @apply font-serif font-medium; text-wrap: balance; }
+  h1 { letter-spacing: -0.015em; }
+  :focus-visible { outline: 2px solid var(--color-link); outline-offset: 3px; }
   button { cursor: pointer; }
+  ::selection { background: var(--color-edge); color: var(--color-ink); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
 }
 
 @layer components {
   .button {
-    @apply rounded-md bg-pen px-4 py-2.5 font-medium text-white hover:bg-pen-dark disabled:cursor-default disabled:opacity-60;
+    @apply rounded-lg bg-pale px-4.5 py-2.5 font-semibold text-pale-ink transition-colors hover:bg-white disabled:cursor-default disabled:opacity-55 disabled:hover:bg-pale;
+  }
+  .button-line {
+    @apply rounded-lg border border-edge px-3.5 py-2 text-sm font-medium transition-colors hover:bg-raised disabled:cursor-default disabled:opacity-55;
   }
   .button-quiet {
-    @apply rounded-md border border-line bg-sheet px-3 py-1.5 text-sm hover:border-soft disabled:cursor-default disabled:opacity-60;
+    @apply rounded-lg px-3 py-2 text-sm text-soft transition-colors hover:bg-raised hover:text-ink disabled:cursor-default disabled:opacity-55;
   }
-  .field { @apply w-full rounded-md border border-line bg-sheet px-3 py-2.5; }
-  .from-paper { background: linear-gradient(transparent 12%, var(--color-highlight) 12% 88%, transparent 88%); }
+  .button-danger {
+    @apply rounded-lg border border-wrong px-4.5 py-2.5 font-semibold text-wrong transition-colors hover:bg-wrong/12 disabled:cursor-default disabled:opacity-55;
+  }
+  .field {
+    @apply w-full rounded-lg border border-edge bg-desk px-3.5 py-2.5 transition-colors placeholder:text-soft hover:border-soft focus:border-link focus:outline-1 focus:outline-link focus:outline-offset-0;
+  }
+  /* A field with its button inside one frame. The frame shows the focus. */
+  .field-group {
+    @apply rounded-xl border border-edge bg-desk p-1.5 transition-colors focus-within:border-link;
+    & :is(input, textarea) { @apply min-w-0 bg-transparent px-3 py-2 outline-none placeholder:text-soft; }
+  }
+  .link { @apply font-medium text-link underline decoration-edge underline-offset-3 transition-colors hover:decoration-current; }
+  .from-paper { @apply bg-highlight text-highlight-ink; }
+  .glow { background: radial-gradient(70rem 34rem at 80% 0, --alpha(var(--color-glow) / 60%), transparent 70%); }
+  .picture-fading { background: linear-gradient(100deg, var(--color-desk), --alpha(var(--color-glow) / 90%)); }
+  .picture { background: linear-gradient(120deg, --alpha(var(--color-glow) / 90%), var(--color-raised)); }
 }
+
+/* The drawings, see lib/art.ts */
+@layer components {
+  .art-line, .art-accent { fill: none; stroke-linecap: round; }
+  .art-line { stroke: var(--color-orchid); }
+  .art-accent { stroke: var(--color-coral); }
+  .art-sheet { fill: var(--color-raised); stroke: var(--color-orchid); }
+  .art-dot { fill: var(--color-ink); }
+  .art-accent-dot { fill: var(--color-coral); }
+  .art-small :is(.art-line, .art-accent, .art-sheet) { stroke-width: 5; }
+
+  /* With the mouse over a paper, its lines are drawn again. */
+  .art-again:hover :is(.art-line, .art-accent) { stroke-dasharray: 1; animation: trace 1.3s var(--ease-smooth); }
+}
+@keyframes trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* A pen that draws over the words from left to right. */
+.pen { animation: pen 0.6s var(--ease-smooth) backwards; }
+@keyframes pen { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+.appear { animation: appear 0.32s var(--ease-smooth); }
+@keyframes appear { from { opacity: 0; } }
+
+/* Something is being worked on, and nobody knows how long it takes. */
+.working { @apply block h-0.75 overflow-hidden rounded-full bg-line; }
+.working::after {
+  content: "";
+  @apply block h-full w-1/3 rounded-full bg-link;
+  animation: working 1.8s var(--ease-smooth) infinite;
+}
+@keyframes working { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
 /* The invisible text over a PDF page, so words can be selected and marked. Taken from the styles of PDF.js. */
 @layer components {

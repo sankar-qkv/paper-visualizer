@@ -5,11 +5,11 @@ import pytest
 from qdrant_client.http.exceptions import ResponseHandlingException
 from sqlalchemy import delete, select
 
-from app import embeddings, reranker, search, vectors, worker
+from app import embeddings, search, vectors, worker
 from app.config import settings
 from app.models import Chunk, Job
 from tests.test_pdf_text import make_paper
-from tests.test_upload import DOCUMENTS, make_pdf, stored_files, upload
+from tests.test_upload import DOCUMENTS, make_pdf, upload
 
 
 def add(client, headers, text):
@@ -42,8 +42,7 @@ def test_search_returns_the_closest_chunk_first(client, sign_in):
     url = f"{DOCUMENTS}/{upload(client, asha, make_paper().tobytes()).json()['id']}"
     hits = ask(client, asha, url, "small things matter for large systems", limit=2).json()
     assert len(hits) == 2
-    assert hits[0]["chunk"]["section"] == "Abstract"
-    assert hits[0]["score"] > hits[1]["score"]
+    assert hits[0]["section"] == "Abstract"
 
 
 def test_search_stays_inside_one_paper_and_one_owner(client, sign_in):
@@ -51,8 +50,8 @@ def test_search_stays_inside_one_paper_and_one_owner(client, sign_in):
     ravi, _ = sign_in("ravi@example.com")
     first, second = add(client, asha, "Purple elephants."), add(client, asha, "Green tables.")
     add(client, ravi, "Purple elephants dance.")
-    assert [hit["chunk"]["text"] for hit in ask(client, asha, first).json()] == ["Purple elephants."]
-    assert [hit["chunk"]["text"] for hit in ask(client, asha, second).json()] == ["Green tables."]
+    assert [hit["text"] for hit in ask(client, asha, first).json()] == ["Purple elephants."]
+    assert [hit["text"] for hit in ask(client, asha, second).json()] == ["Green tables."]
     assert ask(client, ravi, first).status_code == 404
     assert client.post(f"{first}/search", json={"question": "purple"}).status_code == 401
     # Even if a route forgot its owner check, Qdrant would still return nothing.
@@ -88,22 +87,6 @@ def test_a_chunk_in_both_lists_beats_a_chunk_that_is_first_in_one():
     assert search.combine([[a], []]) == [a]
 
 
-def test_the_reranker_decides_the_order_and_search_works_without_it(client, sign_in, monkeypatch):
-    asha, _ = sign_in("asha@example.com")
-    url = f"{DOCUMENTS}/{upload(client, asha, make_paper().tobytes()).json()['id']}"
-    question = "small things matter for large systems"
-    monkeypatch.setattr(reranker, "score", lambda q, texts: [float("2 Method" in text) for text in texts])
-    assert ask(client, asha, url, question, limit=1).json()[0]["chunk"]["section"] == "2 Method"
-
-    def fail(*args):
-        raise reranker.RerankerUnavailable
-
-    monkeypatch.setattr(reranker, "score", fail)
-    hits = ask(client, asha, url, question).json()
-    assert hits[0]["chunk"]["section"] == "Abstract"
-    assert {hit["score"] for hit in hits} == {None}
-
-
 def test_reading_again_and_deleting_leave_no_old_vectors(client, sign_in, monkeypatch):
     asha, _ = sign_in("asha@example.com")
     url = f"{DOCUMENTS}/{upload(client, asha, make_paper().tobytes()).json()['id']}"
@@ -132,20 +115,16 @@ def test_when_qdrant_stays_down_the_paper_fails_and_can_be_read_later(client, si
     assert len(ask(client, asha, url).json()) == 1
 
 
-def test_nothing_is_deleted_when_qdrant_is_down(client, sign_in, monkeypatch):
+def test_searching_while_qdrant_is_down_is_explained(client, sign_in, monkeypatch):
     asha, _ = sign_in("asha@example.com")
     url = add(client, asha, "Purple elephants.")
-    files = stored_files()
 
     def fail(*args):
         raise vectors.VectorsUnavailable
 
     with monkeypatch.context() as patch:
-        patch.setattr(vectors, "delete_vectors", fail)
         patch.setattr(vectors, "search", fail)
-        assert client.delete(url, headers=asha).status_code == 503
         assert ask(client, asha, url).status_code == 503
-    assert stored_files() == files
     assert len(ask(client, asha, url).json()) == 1
 
 
@@ -161,19 +140,3 @@ def test_a_vector_without_its_chunk_is_ignored(client, sign_in, db):
     db.execute(delete(Chunk))
     db.commit()
     assert ask(client, asha, url).json() == []
-
-
-def test_a_failed_download_is_not_repeated_on_every_search(monkeypatch):
-    tries = []
-
-    def fail(*args, **kwargs):
-        tries.append(1)
-        raise OSError("no internet")
-
-    monkeypatch.setattr(reranker, "TextCrossEncoder", fail)
-    monkeypatch.setattr(reranker, "_model", None)
-    monkeypatch.setattr(reranker, "_failed_at", None)
-    for _ in range(2):
-        with pytest.raises(reranker.RerankerUnavailable):
-            reranker._get_model()
-    assert len(tries) == 1

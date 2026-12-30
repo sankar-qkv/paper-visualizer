@@ -42,13 +42,13 @@ export function AnimationPart({ lessonId, concept }: { lessonId: string; concept
   return (
     <section aria-label="Animation" className="grid grid-cols-1 gap-3">
       {animation === "none" && (
-        <div className="rounded-lg border border-line p-4">
+        <div className="rounded-xl bg-raised p-5">
           <p>See this concept move. Making the video takes a minute, or much longer if an AI has to write a new one.</p>
           <button className="button mt-3" onClick={start} disabled={busy}>Make the animation</button>
         </div>
       )}
       {made && isWaiting(made.status) && (
-        <div className="rounded-lg border border-line p-4">
+        <div className="rounded-xl bg-raised p-5">
           <Progress
             status={made.status}
             text="Making the animation. You can go on reading, or close the page and come back."
@@ -57,15 +57,15 @@ export function AnimationPart({ lessonId, concept }: { lessonId: string; concept
         </div>
       )}
       {made?.status === "failed" && (
-        <div className="rounded-lg border border-line p-4">
+        <div className="rounded-xl bg-raised p-5">
           <p className="text-wrong">The animation could not be made. {made.failure_reason}</p>
-          <button className="button-quiet mt-3" onClick={start} disabled={busy}>Try again</button>
+          <button className="button-line mt-3" onClick={start} disabled={busy}>Try again</button>
         </div>
       )}
       {made?.status === "succeeded" && (
         <>
           <video
-            className="aspect-video w-full rounded-lg bg-ink"
+            className="aspect-video w-full rounded-xl bg-video"
             src={`/api/${path}/video`}
             aria-label={`Animation: ${concept}`}
             controls

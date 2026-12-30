@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AddPaper } from "@/components/add-paper";
-import { PaperRow } from "@/components/paper-row";
+import { Art } from "@/components/art";
+import { PaperCard } from "@/components/paper-card";
 import { request } from "@/lib/client";
 import type { Paper, PaperList } from "@/lib/types";
 
@@ -12,7 +13,7 @@ const LONG_WAIT = 60_000; // after this, the worker is probably not running
 
 const isWaiting = (paper: Paper) => paper.status === "uploaded" || paper.status === "processing";
 
-export function Library({ first }: { first: PaperList }) {
+export function Library({ first, lastOpened }: { first: PaperList; lastOpened?: string }) {
   const [papers, setPapers] = useState(first.items);
   const [total, setTotal] = useState(first.total);
   const [found, setFound] = useState<string | null>(null); // a paper that was already here when it was added again
@@ -83,19 +84,29 @@ export function Library({ first }: { first: PaperList }) {
     setTotal(answer.data.total);
   }
 
+  // The paper to go on with comes first, and is shown large.
+  const large = papers.find((paper) => paper.id === lastOpened) ?? papers[0];
+  const inOrder = large ? [large, ...papers.filter((paper) => paper !== large)] : [];
+
   return (
     <>
-      <h1 className="text-3xl">Your papers</h1>
+      <h1 className="text-4xl md:text-[2.6rem]">Your papers</h1>
       <AddPaper onAdded={added} />
 
       {papers.length === 0 ? (
-        <p className="mt-10 text-soft">No papers yet. Add your first one above, and it will be ready to ask in a moment.</p>
+        <div className="mt-10 overflow-hidden rounded-2xl bg-desk">
+          <Art seed="empty library" kind="arcs" part="0 30 640 270" fit="contain" className="picture h-52 w-full md:h-64" />
+          <p className="p-6 text-soft md:p-8">
+            No papers yet. Add your first one above, and it will be ready to ask in a moment.
+          </p>
+        </div>
       ) : (
-        <ul className="mt-8 divide-y divide-line rounded-xl border border-line bg-sheet">
-          {papers.map((paper) => (
-            <PaperRow
+        <ul className="mt-10 grid gap-x-6 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+          {inOrder.map((paper) => (
+            <PaperCard
               key={paper.id}
               paper={paper}
+              large={paper === large ? (paper.id === lastOpened ? "Continue reading" : "Your newest paper") : undefined}
               isFound={paper.id === found}
               isSlow={paper.status === "uploaded" && slow.includes(paper.id)}
               onChange={change}
@@ -106,7 +117,7 @@ export function Library({ first }: { first: PaperList }) {
       )}
 
       {papers.length < total && (
-        <button className="button-quiet mt-4" onClick={showMore}>
+        <button className="button-line mt-9" onClick={showMore}>
           Show more ({total - papers.length} left)
         </button>
       )}

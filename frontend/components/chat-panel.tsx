@@ -2,6 +2,7 @@
 
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
+import { Art } from "@/components/art";
 import { Confirm } from "@/components/confirm";
 import { MessageView } from "@/components/message";
 import { request } from "@/lib/client";
@@ -9,6 +10,9 @@ import type { Chat, ChatInfo, ChatList, Citation, Message } from "@/lib/types";
 
 const MIN_QUESTION = 3; // the same limits as in FastAPI
 const MAX_QUESTION = 500;
+
+// For somebody who does not know how to begin. They fit almost every paper.
+const EXAMPLES = ["What problem does this paper solve?", "How does the method work?", "What are the limits?"];
 
 type Props = {
   paperId: string;
@@ -27,6 +31,7 @@ export function ChatPanel({ paperId, firstChats, latest, visible, onShow }: Prop
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const question = useRef<HTMLDialogElement>(null);
   const busy = asking !== null || loading;
 
@@ -121,10 +126,10 @@ export function ChatPanel({ paperId, firstChats, latest, visible, onShow }: Prop
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 gap-2 border-b border-line p-3">
+      <div className="flex shrink-0 gap-1 px-4 pt-3 pb-1">
         <select
           aria-label="Chat"
-          className="min-w-0 flex-1 truncate rounded-md border border-line bg-sheet px-2 py-1.5 text-sm"
+          className="min-w-0 flex-1 truncate rounded-lg border border-line bg-desk px-2.5 py-2 text-sm transition-colors hover:border-edge"
           value={isListed ? current! : ""}
           onChange={(event) => open(event.target.value)}
           disabled={busy}
@@ -144,34 +149,56 @@ export function ChatPanel({ paperId, firstChats, latest, visible, onShow }: Prop
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5" aria-live="polite">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5" aria-live="polite">
         {messages.length === 0 && !asking && (
-          <p className="text-soft">
-            Ask anything about this paper. What comes from the paper has a number, and clicking it shows you the exact
-            words.
-          </p>
+          <>
+            <Art seed={paperId} kind="signal" part="0 50 640 260" fit="contain" className="picture mb-5 h-36 w-full rounded-xl" />
+            <p className="text-soft">
+              Ask anything about this paper. What comes from the paper has a yellow number, and clicking it shows you the
+              exact words.
+            </p>
+            <ul aria-label="Example questions" className="mt-5 flex flex-wrap gap-2">
+              {EXAMPLES.map((example) => (
+                <li key={example}>
+                  <button
+                    className="rounded-full bg-raised px-4 py-2 text-left text-sm transition-colors hover:bg-line"
+                    onClick={() => {
+                      setText(example);
+                      field.current?.focus();
+                    }}
+                  >
+                    {example}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
-        <div className="grid gap-6">
+        <div className="grid gap-7">
           {messages.map((message) => (
             <MessageView key={message.id} message={message} onShow={onShow} />
           ))}
           {asking && (
             <>
-              <p className="ml-8 justify-self-end rounded-xl bg-page px-4 py-2.5 whitespace-pre-wrap wrap-anywhere">{asking}</p>
-              <p className="text-soft motion-safe:animate-pulse">Reading the paper…</p>
+              <p className="max-w-[85%] justify-self-end rounded-2xl rounded-br-sm bg-raised px-4 py-2.5 whitespace-pre-wrap wrap-anywhere">{asking}</p>
+              <div className="max-w-48">
+                <p className="text-soft">Reading the paper…</p>
+                <span className="working mt-2" />
+              </div>
             </>
           )}
         </div>
         <div ref={end} />
       </div>
 
-      <form className="shrink-0 border-t border-line p-3" onSubmit={submit}>
+      <form className="shrink-0 px-4 pt-2 pb-4" onSubmit={submit}>
         {error && <p role="alert" className="mb-2 text-sm text-wrong">{error}</p>}
-        <div className="flex items-end gap-2">
+        <div className="field-group flex items-end gap-1.5 bg-room">
           <textarea
-            className="field max-h-40 min-w-0 flex-1 resize-none field-sizing-content"
+            ref={field}
+            className="max-h-40 flex-1 resize-none field-sizing-content"
             aria-label="Your question"
-            placeholder="Ask something…"
+            placeholder="Ask about this paper"
             rows={1}
             maxLength={MAX_QUESTION}
             value={text}

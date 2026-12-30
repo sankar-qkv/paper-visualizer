@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import limits
 from app.database import get_db
 from app.models import User, UserSession
 from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserResponse
@@ -54,6 +55,7 @@ def me(user: CurrentUser):
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(data: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
     user = User(email=data.email, password_hash=hash_password(data.password))
+    limits.count_new_account(db)
     db.add(user)
     try:
         db.commit()
@@ -66,10 +68,14 @@ def register(data: RegisterRequest, db: Annotated[Session, Depends(get_db)]):
 
 @router.post("/login", response_model=TokenResponse)
 def login(data: LoginRequest, db: Annotated[Session, Depends(get_db)]):
+    # Saved before the password is checked, so many tries at the same moment are all counted.
+    limits.count_sign_in(db, data.email)
+    db.commit()
     user = db.scalar(select(User).where(User.email == data.email))
     if not verify_password(data.password, user.password_hash if user else None):
         raise unauthorized("Incorrect email or password")
 
+    limits.forget_sign_ins(db, data.email)
     now = datetime.now(UTC)
     token = new_token()
     expires_at = now + SESSION_LIFETIME

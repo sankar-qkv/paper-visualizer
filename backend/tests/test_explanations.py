@@ -1,10 +1,8 @@
-from datetime import timedelta
-
 import httpx
 import pytest
 from sqlalchemy import func, select, update
 
-from app import jobs, llm, teacher, vectors, worker
+from app import llm, teacher, vectors, worker
 from app.models import Document, Explanation, Job
 from tests.test_answers import QUOTE, part
 from tests.test_conversations import new_paper, reply, sent
@@ -97,16 +95,11 @@ def test_the_same_concept_is_written_once(client, paper, fake_gemini):
     assert (listed["total"], listed["items"][0]["concept"]) == (1, "small things")
 
 
-def test_two_clicks_run_it_once_but_a_lost_job_can_be_restarted(client, paper, waiting, db):
+def test_two_clicks_run_it_once(client, paper, waiting, db):
     asha, url = paper
     explain(client, asha, url)
     assert explain(client, asha, url).json()["status"] == "queued"
     assert len(waiting) == 1
-    long_ago = func.now() - jobs.LOST_AFTER - timedelta(minutes=1)
-    db.execute(update(Job).where(Job.job_type == "explain_concept").values(updated_at=long_ago))
-    db.commit()
-    assert explain(client, asha, url).status_code == 202
-    assert len(waiting) == 2
 
 
 def test_nobody_can_use_someone_elses_lessons(client, sign_in, paper, fake_gemini):

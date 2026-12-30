@@ -13,17 +13,19 @@ type Props = {
   size: { width: number; height: number };
   scale: number;
   view: HTMLElement | null; // the part that scrolls
+  lit: boolean; // the paper gets brighter when a source is shown
   marks: Mark[] | undefined;
   onMark: (mark: HTMLElement) => void;
 };
 
 type Box = { left: number; top: number; width: number; height: number };
+type Drawn = { marks?: Mark[]; boxes: Box[]; round: number }; // a new round draws the marks anew
 
 /** One page: a picture, the yellow marks, and invisible text on top that can be selected. */
-export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props) {
+export function PdfPage({ pdf, number, size, scale, view, lit, marks, onMark }: Props) {
   const [near, setNear] = useState(false);
   const [textDivs, setTextDivs] = useState<HTMLElement[] | null>(null);
-  const [drawn, setDrawn] = useState<{ marks?: Mark[]; boxes: Box[] }>({ boxes: [] });
+  const [drawn, setDrawn] = useState<Drawn>({ boxes: [], round: 0 });
   const page = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -74,7 +76,7 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
 
   // Ask the browser where the marked letters are.
   useEffect(() => {
-    if (!textDivs || !marks?.length || !page.current) return setDrawn({ boxes: [] });
+    if (!textDivs || !marks?.length || !page.current) return setDrawn(({ round }) => ({ boxes: [], round }));
     const corner = page.current.getBoundingClientRect();
     const found: Box[] = [];
     for (const { piece, start, end } of marks) {
@@ -86,8 +88,11 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
       const { left, top, width, height } = range.getBoundingClientRect();
       if (width > 0) join(found, { left: left - corner.left, top: top - corner.top, width, height });
     }
-    setDrawn({ marks, boxes: found });
+    setDrawn(({ round }) => ({ marks, boxes: found, round: round + 1 }));
   }, [textDivs, marks]);
+
+  // The pen draws a source once, not again after every zoom.
+  const penFinished = useRef<Mark[]>(undefined);
 
   const firstMark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -99,17 +104,20 @@ export function PdfPage({ pdf, number, size, scale, view, marks, onMark }: Props
     <div
       ref={page}
       data-page={number}
-      className="relative scroll-mt-4 bg-sheet shadow-sm"
+      className={`relative scroll-mt-4 rounded-xs bg-white transition-[filter,box-shadow] duration-600 ${
+        lit ? "shadow-[0_0_90px_rgb(241_239_232/0.13)]" : "brightness-90"
+      }`}
       style={{ width: size.width * scale, height: size.height * scale, "--total-scale-factor": scale } as CSSProperties}
     >
       {near && <canvas ref={picture} role="img" aria-label={`Page ${number}`} className="absolute inset-0 size-full" />}
       {drawn.boxes.map((box, index) => (
         <span
-          key={index}
+          key={`${drawn.round}-${index}`}
           ref={index === 0 ? firstMark : undefined}
           aria-hidden
-          className="absolute rounded-xs bg-highlight mix-blend-multiply"
-          style={box}
+          className={`absolute rounded-xs bg-highlight mix-blend-multiply ${penFinished.current === drawn.marks ? "" : "pen"}`}
+          style={{ ...box, animationDelay: `${index * 0.35}s` }}
+          onAnimationEnd={index === drawn.boxes.length - 1 ? () => (penFinished.current = drawn.marks) : undefined}
         />
       ))}
       <div ref={text} className="pdf-text" />

@@ -31,7 +31,7 @@ def test_the_same_file_twice_gives_one_job(client, sign_in, db):
 
 def test_a_broken_pdf_fails_once_with_a_reason(client, sign_in, db, monkeypatch):
     asha, _ = sign_in("asha@example.com")
-    monkeypatch.setattr(worker, "parse_pdf", lambda data: (_ for _ in ()).throw(ParseError("No pages found")))
+    monkeypatch.setattr(worker, "read_pdf", lambda data: (_ for _ in ()).throw(ParseError("No pages found")))
     document_id = upload(client, asha, make_pdf(width=333)).json()["id"]
     reply = client.get(f"{DOCUMENTS}/{document_id}", headers=asha).json()
     assert (reply["status"], reply["failure_reason"]) == ("failed", "No pages found")
@@ -45,7 +45,7 @@ def test_unexpected_errors_are_recorded_safely(client, sign_in, db, monkeypatch)
     def bug(data):
         raise RuntimeError("secret internal detail")
 
-    monkeypatch.setattr(worker, "parse_pdf", bug)
+    monkeypatch.setattr(worker, "read_pdf", bug)
     document_id = upload(client, asha, make_pdf(width=444)).json()["id"]
     reply = client.get(f"{DOCUMENTS}/{document_id}", headers=asha).json()
     assert reply["status"] == "failed"

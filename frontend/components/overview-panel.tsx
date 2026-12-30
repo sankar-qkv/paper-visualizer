@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 
+import { Art } from "@/components/art";
 import { Progress } from "@/components/progress";
 import { type OnShow, Sources } from "@/components/sources";
 import { request } from "@/lib/client";
+import { kindFor } from "@/lib/art";
 import type { Analysis, AnalysisResult, Point } from "@/lib/types";
 import { isWaiting } from "@/lib/use-lessons";
 import { usePolling } from "@/lib/use-polling";
@@ -43,10 +45,11 @@ export function OverviewPanel({ paperId, first, onShow, onExplain }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 p-5">
+    <div className="grid grid-cols-1 gap-7 px-6 pt-5 pb-10">
+      <Art seed={paperId} part="0 15 640 330" fit="contain" className="picture h-38 w-full rounded-xl" />
       {status === "not_started" && (
         <div>
-          <h2 className="text-xl">Get an overview of this paper</h2>
+          <h2 className="text-2xl">Get an overview of this paper</h2>
           <p className="mt-2 text-soft">
             The problem, the main ideas, the results and the concepts worth learning. For this, the whole text of the
             paper is sent to Gemini.
@@ -62,13 +65,13 @@ export function OverviewPanel({ paperId, first, onShow, onExplain }: Props) {
           <p className="text-wrong">
             {result ? "The new overview could not be made." : "The overview could not be made."} {analysis.failure_reason}
           </p>
-          <button className="button-quiet mt-3" onClick={start} disabled={busy}>Try again</button>
+          <button className="button-line mt-3" onClick={start} disabled={busy}>Try again</button>
         </div>
       )}
       {error && <p role="alert" className="text-wrong">{error}</p>}
       {result && <Result result={result} onShow={onShow} onExplain={onExplain} />}
       {status === "succeeded" && (
-        <button className="button-quiet justify-self-start" onClick={start} disabled={busy}>Make it again</button>
+        <button className="button-line justify-self-start" onClick={start} disabled={busy}>Make it again</button>
       )}
     </div>
   );
@@ -84,20 +87,25 @@ function Result({ result, onShow, onExplain }: ResultProps) {
       ))}
       {result.concepts.length > 0 && (
         <section>
-          <h2 className="text-xl">Concepts to learn</h2>
-          <ul className="mt-3 grid gap-3">
+          <h2 className="text-[1.35rem]">Concepts to learn</h2>
+          <ul className="mt-2 divide-y divide-line">
             {result.concepts.map((concept) => (
-              <li key={concept.name} className="rounded-lg border border-line p-4">
-                <h3 className="font-medium">{concept.name}</h3>
-                <p className="mt-1 leading-relaxed wrap-anywhere">
+              <li key={concept.name} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-4">
+                <Art
+                  seed={concept.name}
+                  kind={kindFor(concept.name) ?? undefined}
+                  className="art-small h-13 w-20 rounded-lg bg-raised"
+                />
+                <h3 className="font-sans leading-snug font-semibold wrap-anywhere">{concept.name}</h3>
+                <p className="col-span-full row-start-2 leading-relaxed wrap-anywhere text-soft">
                   {concept.explanation} <Sources numbers={concept.citations} citations={result.citations} onShow={onShow} />
                 </p>
                 <button
-                  className="button-quiet mt-3"
+                  className="button-quiet -mr-3 font-medium text-link"
                   aria-label={`Explain ${concept.name}`}
                   onClick={() => onExplain(concept.name)}
                 >
-                  Explain this
+                  Explain
                 </button>
               </li>
             ))}
@@ -114,7 +122,7 @@ function PointList({ title, points, result, onShow }: ListProps) {
   if (points.length === 0) return null;
   return (
     <section>
-      <h2 className="text-xl">{title}</h2>
+      <h2 className="text-[1.35rem]">{title}</h2>
       <ul className="mt-2 grid list-disc gap-2 pl-5 marker:text-soft">
         {points.map((point, index) => (
           <li key={index} className="leading-relaxed wrap-anywhere">

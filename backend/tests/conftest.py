@@ -21,9 +21,10 @@ settings.database_url = test_url.render_as_string(hide_password=False)
 settings.s3_bucket = f"{settings.s3_bucket}-test"
 settings.qdrant_collection = f"{settings.qdrant_collection}-test"
 
-from app import embeddings, llm, reranker, vectors  # noqa: E402
+from app import embeddings, llm, vectors, worker  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.pdf_text import parse_pdf  # noqa: E402
 from app.storage import s3  # noqa: E402
 from app.worker import celery_app  # noqa: E402
 
@@ -74,12 +75,13 @@ def fake_model(monkeypatch):
             result.append(numbers)
         return result
 
-    def score(question, texts):
-        words = set(re.findall(r"[a-z]+", question.lower()))
-        return [len(words & set(re.findall(r"[a-z]+", text.lower()))) / (len(words) + 1) for text in texts]
-
     monkeypatch.setattr(embeddings, "embed_passages", embed)
-    monkeypatch.setattr(reranker, "score", score)
+
+
+@pytest.fixture(autouse=True)
+def quick_reader(monkeypatch):
+    """Read PDFs right here. Starting the separate program each time is slow; test_pdf_reader.py tests that one."""
+    monkeypatch.setattr(worker, "read_pdf", parse_pdf)
 
 
 @pytest.fixture(autouse=True)
@@ -105,7 +107,7 @@ def fake_gemini(monkeypatch):
 def empty_tables():
     """Start every test with no data."""
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE users, papers CASCADE"))
+        connection.execute(text("TRUNCATE users, papers, leftovers, counters CASCADE"))
 
 
 @pytest.fixture

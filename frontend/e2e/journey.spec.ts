@@ -4,7 +4,8 @@ import { FAILS_ONCE } from "./fake-gemini.mjs";
 import { makePaper } from "./paper.mjs";
 
 const PASSWORD = "correct horse battery";
-const READY = { timeout: 90_000 }; // for work that a worker does
+const NEW_PASSWORD = "a completely new password";
+const READY = { timeout: 90_000 }; // for slow work
 const VIDEO = { timeout: 150_000 };
 
 test("from a new account to a finished animation", async ({ page, browser }) => {
@@ -97,11 +98,34 @@ test("from a new account to a finished animation", async ({ page, browser }) => 
     expect((await page.request.get(videoAddress)).status()).toBe(404);
   });
 
+  await test.step("change the password, and sign in with the new one", async () => {
+    await page.getByRole("link", { name: "Account", exact: true }).click();
+    await page.getByLabel("Current password").fill("not my password");
+    await page.getByLabel("New password").fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByText("The password is not right")).toBeVisible();
+    await page.getByLabel("Current password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByText("Your password is changed.")).toBeVisible();
+    await page.getByRole("button", { name: "Sign out everywhere" }).click();
+    await signIn(page, NEW_PASSWORD);
+    await expect(page.getByRole("heading", { name: "Your papers" })).toBeVisible();
+  });
+
   await test.step("sign out", async () => {
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
     await page.goto("/");
     await expect(page).toHaveURL(/\/login$/);
+  });
+
+  await test.step("delete the account, and it is really gone", async () => {
+    await signIn(page, NEW_PASSWORD);
+    await page.getByRole("link", { name: "Account", exact: true }).click();
+    await page.getByLabel("Your password, to confirm").fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Delete my account" }).click();
+    await signIn(page, NEW_PASSWORD);
+    await expect(page.getByText("Incorrect email or password")).toBeVisible();
   });
 
   expect(crashes, "errors in the page").toEqual([]);
@@ -115,13 +139,20 @@ async function register(page: Page, email: string) {
   await expect(page.getByRole("heading", { name: "Your papers" })).toBeVisible();
 }
 
+async function signIn(page: Page, password: string) {
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.getByLabel("Email").fill("asha@example.com");
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
 const tab = (page: Page, name: string) =>
   page.getByRole("group", { name: "Learn from this paper" }).getByRole("button", { name }).click();
 
 async function ask(page: Page, question: string) {
   await page.getByLabel("Your question").fill(question);
   await page.getByRole("button", { name: "Ask", exact: true }).click();
-  await expect(page.getByText("Reading the paper…")).toBeHidden();
+  await expect(page.getByText("Reading the paper…")).toBeHidden(READY); // the first answer also loads the search models
 }
 
 async function cannotSee(browser: Browser, paper: string, video: string) {

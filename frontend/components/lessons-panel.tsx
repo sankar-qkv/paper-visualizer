@@ -2,11 +2,13 @@
 
 import { type FormEvent, useRef, useState } from "react";
 
+import { Art } from "@/components/art";
 import { AnimationPart } from "@/components/animation";
 import { Confirm } from "@/components/confirm";
 import { LessonView } from "@/components/lesson";
 import { Progress } from "@/components/progress";
 import type { OnShow } from "@/components/sources";
+import { kindFor } from "@/lib/art";
 import type { JobStatus } from "@/lib/types";
 import { isWaiting, type Lessons } from "@/lib/use-lessons";
 
@@ -30,12 +32,12 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
 
   if (open) {
     return (
-      <div className="grid grid-cols-1 gap-6 p-5">
-        <div className="flex justify-between gap-2">
+      <div className="grid grid-cols-1 gap-6 px-6 pt-3 pb-10">
+        <div className="-mx-3 -mb-3 flex justify-between gap-2">
           <button className="button-quiet" onClick={lessons.close}>All lessons</button>
           <button className="button-quiet" onClick={() => question.current?.showModal()} disabled={busy}>Delete</button>
         </div>
-        <h2 className="text-2xl wrap-anywhere">{open.concept}</h2>
+        <h2 className="text-3xl leading-tight wrap-anywhere">{open.concept}</h2>
         {problem}
         {isWaiting(open.status) && (
           <Progress status={open.status} text="Writing the lesson. This can take a minute…" />
@@ -43,7 +45,7 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
         {open.status === "failed" && (
           <div>
             <p className="text-wrong">The lesson could not be written. {open.failure_reason}</p>
-            <button className="button-quiet mt-3" onClick={() => lessons.start(open.concept)} disabled={busy}>
+            <button className="button-line mt-3" onClick={() => lessons.start(open.concept)} disabled={busy}>
               Try again
             </button>
           </div>
@@ -67,13 +69,13 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 p-5">
+    <div className="grid grid-cols-1 gap-6 px-6 pt-5 pb-10">
       <form onSubmit={submit}>
-        <label htmlFor="concept" className="font-medium">What should be explained?</label>
-        <div className="mt-2 flex gap-2">
+        <label htmlFor="concept" className="font-serif text-2xl font-medium">What should be explained?</label>
+        <div className="field-group mt-3 flex gap-1.5 bg-room">
           <input
             id="concept"
-            className="field min-w-0 flex-1"
+            className="flex-1"
             placeholder="A concept from this paper"
             required
             minLength={2}
@@ -86,22 +88,32 @@ export function LessonsPanel({ lessons, onShow }: { lessons: Lessons; onShow: On
       </form>
       {problem}
       {list.length === 0 ? (
-        <p className="text-soft">There are no lessons yet. The overview lists concepts that are worth learning.</p>
+        <>
+          <Art seed="no lessons" kind="valley" part="0 40 640 270" className="picture h-44 w-full rounded-xl" />
+          <p className="text-soft">There are no lessons yet. The overview lists concepts that are worth learning.</p>
+        </>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="-mx-3 grid gap-1">
           {list.map((lesson) => (
             <li key={lesson.id}>
               <button
-                className="w-full rounded-lg border border-line px-4 py-3 text-left wrap-anywhere hover:border-soft"
+                className="flex w-full items-center gap-4 rounded-xl p-3 text-left wrap-anywhere transition-colors hover:bg-raised"
                 onClick={() => lessons.read(lesson.id)}
                 disabled={busy}
               >
-                <span className="font-medium">{lesson.concept}</span>
-                {STATUS[lesson.status] && (
-                  <span className={`block text-sm ${lesson.status === "failed" ? "text-wrong" : "text-soft"}`}>
-                    {STATUS[lesson.status]}
-                  </span>
-                )}
+                <Art
+                  seed={lesson.concept}
+                  kind={kindFor(lesson.concept) ?? undefined}
+                  className="art-small h-13 w-20 shrink-0 rounded-lg bg-raised"
+                />
+                <span className="min-w-0">
+                  <span className="font-medium">{lesson.concept}</span>
+                  {STATUS[lesson.status] && (
+                    <span className={`block text-sm ${lesson.status === "failed" ? "text-wrong" : "text-soft"}`}>
+                      {STATUS[lesson.status]}
+                    </span>
+                  )}
+                </span>
               </button>
             </li>
           ))}

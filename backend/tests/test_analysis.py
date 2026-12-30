@@ -1,10 +1,8 @@
-from datetime import timedelta
-
 import httpx
 import pytest
 from sqlalchemy import func, select, update
 
-from app import analyses, jobs, llm, worker
+from app import analyses, llm, worker
 from app.models import Analysis, Chunk, Document, Job
 from tests.test_answers import QUOTE, part
 from tests.test_conversations import new_paper, reply, sent
@@ -89,16 +87,11 @@ def test_nobody_can_see_or_start_someone_elses_analysis(client, sign_in, paper, 
     assert fake_gemini.requests == []
 
 
-def test_asking_twice_runs_it_once_but_a_lost_job_can_be_restarted(client, paper, waiting, db):
+def test_asking_twice_runs_it_once(client, paper, waiting, db):
     asha, url = paper
     assert client.post(url, headers=asha).json()["status"] == "queued"
     assert client.post(url, headers=asha).json()["status"] == "queued"
     assert len(waiting) == 1
-    long_ago = func.now() - jobs.LOST_AFTER - timedelta(minutes=1)
-    db.execute(update(Job).where(Job.job_type == "analyze_paper").values(updated_at=long_ago))
-    db.commit()
-    client.post(url, headers=asha)
-    assert len(waiting) == 2
     assert db.scalar(select(func.count()).select_from(Job).where(Job.job_type == "analyze_paper")) == 1
 
 

@@ -25,6 +25,15 @@ class RegisterRequest(LoginRequest):
     password: str = Field(min_length=12, max_length=128)
 
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class AccountDelete(BaseModel):
+    password: str = Field(max_length=128)
+
+
 class TokenResponse(BaseModel):
     """The only time the real token is ever shown."""
 
@@ -96,12 +105,6 @@ class ChunkList(BaseModel):
 class SearchRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500, examples=["How does attention work?"])
     limit: int = Field(default=5, ge=1, le=20)
-
-
-class SearchHit(BaseModel):
-    # From 0 to 1, higher is a better match. Empty if the reranker was unavailable; the order still counts.
-    score: float | None
-    chunk: ChunkResponse
 
 
 class AskRequest(BaseModel):

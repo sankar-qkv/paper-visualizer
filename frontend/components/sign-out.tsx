@@ -22,7 +22,7 @@ export function SignOut() {
   return (
     <>
       {error && <span role="alert" className="text-sm text-wrong">{error}</span>}
-      <button className="button-quiet shrink-0" onClick={signOut} disabled={busy}>
+      <button className="button-quiet" onClick={signOut} disabled={busy}>
         Sign out
       </button>
     </>

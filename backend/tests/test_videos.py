@@ -3,12 +3,13 @@ import json
 import httpx
 import pytest
 
-from app import animator, storage, worker
+from app import animator, limits, storage, worker
 from app.config import settings
 from app.models import Explanation, Job, Video
 from app.render import RenderError, RenderUnavailable
 from app.scene_code import find_problems, restore_backslashes
 from app.storage import s3
+from tests.conftest import PASSWORD
 from tests.test_conversations import new_paper, reply
 from tests.test_explanations import explain, lesson
 from tests.test_upload import DOCUMENTS
@@ -176,6 +177,16 @@ def test_asking_twice_makes_one_video(client, owner, studio, monkeypatch):
     assert (len(studio.writes), len(stored_videos())) == (1, 1)
 
 
+def test_animations_per_day(client, owner, studio, monkeypatch):
+    monkeypatch.setitem(limits.DAILY, "animations", 1)
+    asha, _, url = owner
+    studio.looks = [BAD_LOOK]
+    assert client.post(f"{url}/animation", headers=asha).status_code == 202
+    assert client.get(f"{url}/animation", headers=asha).json()["status"] == "failed"
+    assert client.post(f"{url}/animation", headers=asha).status_code == 429  # trying again is a second one
+    assert client.get(f"{url}/animation", headers=asha).json()["status"] == "failed"  # and nothing changed
+
+
 def test_nobody_else_can_see_or_start_it(client, owner, sign_in):
     make(client, owner)
     ravi, _ = sign_in("ravi@example.com")
@@ -197,6 +208,13 @@ def test_deleting_the_lesson_or_the_paper_deletes_the_video(client, owner, db, w
     assert stored_videos() == []
     assert db.query(Video).count() == 0
     assert db.query(Job).filter_by(job_type="make_animation").count() == 0
+
+
+def test_deleting_the_account_deletes_the_video(client, owner):
+    make(client, owner)
+    assert len(stored_videos()) == 1
+    assert client.post("/api/v1/account/delete", json={"password": PASSWORD}, headers=owner[0]).status_code == 204
+    assert stored_videos() == []
 
 
 def test_deleting_during_the_work_stops_it_and_leaves_nothing(client, owner, studio, monkeypatch):

@@ -1,6 +1,5 @@
 """Routes for the animation of one lesson. The worker makes it; see animator.py for how."""
 
-from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
@@ -8,6 +7,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app import limits
 from app.database import get_db
 from app.documents import send_file
 from app.explanations import OwnedExplanation
@@ -19,9 +19,6 @@ from app.worker import queue_animation
 router = APIRouter(prefix="/api/v1/explanations/{explanation_id}/animation", tags=["animations"])
 
 Database = Annotated[Session, Depends(get_db)]
-
-# The worker reports after every version it writes. One version can take many minutes, so wait longer than usual.
-LOST_AFTER = timedelta(minutes=45)
 
 
 def get_owned_video(explanation: OwnedExplanation, db: Database) -> Video:
@@ -58,11 +55,12 @@ def start_animation(explanation: OwnedExplanation, db: Database, response: Respo
         )
         video = Video(explanation_id=explanation_id, job=job)
         db.add(video)
-    elif video.status == "succeeded" or on_its_way(video.job, LOST_AFTER):
+    elif video.status == "succeeded" or on_its_way(video.job):
         response.status_code = status.HTTP_200_OK
         return video
     elif video.job.error_category in ("animation_failed", "internal"):
         video.draft = None  # this code did not work out, so start with new code
+    limits.count_daily(db, document.owner_id, "animations")
     reset(video.job)
     db.flush()
     # Prepared before the job is sent, because the lesson could be deleted right after.

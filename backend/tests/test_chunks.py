@@ -1,5 +1,3 @@
-from datetime import datetime, timedelta, timezone
-
 import pytest
 from sqlalchemy import delete, func, select
 
@@ -104,7 +102,7 @@ def test_a_failed_paper_can_be_read_again(client, sign_in, monkeypatch):
         raise ParseError("No")
 
     with monkeypatch.context() as patch:
-        patch.setattr(worker, "parse_pdf", broken)
+        patch.setattr(worker, "read_pdf", broken)
         url = f"{DOCUMENTS}/{upload(client, asha, make_pdf()).json()['id']}"
         assert client.get(url, headers=asha).json()["status"] == "failed"
     client.post(f"{url}/process", headers=asha)
@@ -120,15 +118,12 @@ def test_papers_from_before_background_work_can_be_read(client, paper, db):
     assert client.get(url, headers=asha).json()["status"] == "ready"
 
 
-def test_a_running_job_is_left_alone_unless_it_is_stuck(client, paper, db):
+def test_a_running_job_is_left_alone(client, paper, db):
     asha, url = paper
     job = db.scalar(select(Job))
-    job.status, job.started_at = "running", datetime.now(timezone.utc)
+    job.status = "running"
     db.commit()
     assert client.post(f"{url}/process", headers=asha).status_code == 409
-    job.started_at -= timedelta(hours=1)
-    db.commit()
-    assert client.post(f"{url}/process", headers=asha).status_code == 202
 
 
 def test_a_scan_without_text_fails_with_a_reason(client, sign_in):
@@ -148,6 +143,6 @@ def test_deleting_a_paper_while_it_is_read_is_harmless(client, sign_in, db, monk
     with monkeypatch.context() as patch:
         patch.setattr(worker.parse_pdf_job, "delay", lambda job_id: None)
         upload(client, asha, make_pdf())
-    monkeypatch.setattr(worker, "parse_pdf", delete_then_parse)
+    monkeypatch.setattr(worker, "read_pdf", delete_then_parse)
     worker.parse_pdf_job(str(db.scalar(select(Job.id))))
     assert db.scalar(select(func.count()).select_from(Chunk)) == 0

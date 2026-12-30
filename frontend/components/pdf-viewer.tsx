@@ -126,11 +126,11 @@ export function PdfViewer({ url, target }: { url: string; target: Target | null 
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-line bg-sheet px-3 py-2 text-sm">
-        <span className="text-soft">{pdf ? `Page ${current} of ${pdf.numPages}` : "Opening the PDF…"}</span>
+    <div className="relative flex h-full flex-col">
+      <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center rounded-xl border border-edge bg-raised p-1 text-sm whitespace-nowrap shadow-[0_8px_30px_rgb(0_0_0/0.35)]">
+        <span className="px-3 tabular-nums">{pdf ? `Page ${current} of ${pdf.numPages}` : "Opening the PDF…"}</span>
         <button
-          className="button-quiet ml-auto"
+          className="button-quiet py-1 text-lg leading-none hover:bg-line"
           aria-label="Smaller"
           onClick={() => setZoom(zoom - 1)}
           disabled={!pdf || zoom === 0}
@@ -138,7 +138,7 @@ export function PdfViewer({ url, target }: { url: string; target: Target | null 
           −
         </button>
         <button
-          className="button-quiet"
+          className="button-quiet py-1 text-lg leading-none hover:bg-line"
           aria-label="Larger"
           onClick={() => setZoom(zoom + 1)}
           disabled={!pdf || zoom === ZOOMS.length - 1}
@@ -146,19 +146,19 @@ export function PdfViewer({ url, target }: { url: string; target: Target | null 
           +
         </button>
       </div>
-      {note && <p role="status" className="shrink-0 border-b border-line bg-sheet px-3 py-2 text-sm">{note}</p>}
+      {note && <p role="status" className="shrink-0 bg-raised px-5 py-2.5 text-sm">{note}</p>}
       {failed && <p role="alert" className="p-6 text-wrong">The PDF could not be opened. Reload the page to try again.</p>}
       {/* tabIndex: so the arrow keys can scroll it */}
       <div
         ref={setView}
-        className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
+        className="relative min-h-0 flex-1 overflow-auto bg-[radial-gradient(45rem_40rem_at_50%_30%,--alpha(var(--color-glow)/55%),transparent_75%)] [overflow-anchor:none] focus-visible:-outline-offset-2"
         onScroll={noticePage}
         tabIndex={0}
         role="region"
         aria-label="Pages"
       >
         {pdf && scale > 0 && (
-          <div className="mx-auto grid w-max gap-4 p-4">
+          <div className="mx-auto grid w-max gap-4 p-4 pb-20">
             {sizes.map((size, index) => (
               <PdfPage
                 key={index}
@@ -167,6 +167,7 @@ export function PdfViewer({ url, target }: { url: string; target: Target | null 
                 size={size}
                 scale={scale}
                 view={view}
+                lit={shown !== null}
                 marks={shown?.marks.get(index + 1)}
                 onMark={showMark}
               />

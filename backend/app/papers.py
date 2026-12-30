@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app import arxiv
+from app import arxiv, limits
 from app.auth import CurrentUser
 from app.database import get_db
 from app.documents import save_document
@@ -30,6 +30,7 @@ def import_from_arxiv(
     if existing := find_in_library(db, owner_id, arxiv_id, version):
         response.status_code = status.HTTP_200_OK
         return existing
+    limits.check_daily(db, owner_id, "papers")
     # Give the database connection back while we wait for arXiv.
     db.commit()
 

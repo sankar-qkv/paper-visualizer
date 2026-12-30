@@ -65,12 +65,10 @@ def test_signed_out_visitors_cannot_open_rename_or_delete(client, paper):
     assert client.delete(url).status_code == 401
 
 
-def test_nothing_is_deleted_when_storage_is_down(client, paper, monkeypatch):
+def test_opening_a_file_while_storage_is_down_is_explained(client, paper, monkeypatch):
     asha, url, pdf = paper
     with monkeypatch.context() as broken:
-        broken.setattr(storage, "delete_file", storage_is_down)
         broken.setattr(storage, "open_file", storage_is_down)
-        assert client.delete(url, headers=asha).status_code == 503
         assert client.get(f"{url}/file", headers=asha).status_code == 503
     assert client.get(f"{url}/file", headers=asha).content == pdf
 

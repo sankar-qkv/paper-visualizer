@@ -4,17 +4,17 @@ import re
 import uuid
 from typing import Annotated
 
-from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app import storage
+from app import limits
 from app.auth import CurrentUser
 from app.database import get_db
-from app.documents import OwnedDocument, storage_unavailable
+from app.documents import OwnedDocument
 from app.jobs import on_its_way, reset
-from app.models import Document, Explanation, Job, Video
+from app.leftovers import clean_up
+from app.models import Document, Explanation, Job, Leftover, Video
 from app.schemas import ExplanationCreate, ExplanationList, ExplanationResponse
 from app.worker import queue_explanation
 
@@ -76,6 +76,7 @@ def start_explanation(document: OwnedDocument, data: ExplanationCreate, db: Data
     elif explanation.status == "succeeded" or on_its_way(explanation.job):
         response.status_code = status.HTTP_200_OK
         return explanation
+    limits.count_daily(db, document.owner_id, "lessons")
     reset(explanation.job)
     db.flush()
     # Prepared before the job is sent, because the paper could be deleted right after.
@@ -106,7 +107,7 @@ def read_explanation(explanation: OwnedExplanation):
 
 
 @router.delete("/explanations/{explanation_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_explanation(explanation: OwnedExplanation, db: Database):
+def delete_explanation(explanation: OwnedExplanation, db: Database, after: BackgroundTasks):
     """Delete a lesson, for example to have it written again."""
     explanation_id = explanation.id
     # The worker locks the document before saving, so taking the same lock first avoids a clash.
@@ -115,12 +116,7 @@ def delete_explanation(explanation: OwnedExplanation, db: Database):
         video = db.scalar(select(Video).where(Video.explanation_id == explanation_id))
         db.delete(job)  # the database deletes the lesson with it
         if video:
-            key = video.storage_key
+            db.add(Leftover(kind="file", target=video.storage_key))
             db.delete(db.get(Job, video.job_id))
-            db.flush()
-            try:
-                storage.delete_file(key)
-            except (BotoCoreError, ClientError):
-                db.rollback()
-                raise storage_unavailable("delete") from None
+            after.add_task(clean_up)
     db.commit()

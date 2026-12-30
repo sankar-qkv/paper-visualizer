@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:18
+    restart: unless-stopped # after a crash, and when Docker starts. Not if you stopped it yourself.
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Set it in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set it in .env}
@@ -20,6 +21,7 @@ services:
   storage:
     # Keeps PDFs and videos. It speaks the same language as cloud storage (S3).
     image: chrislusf/seaweedfs:4.59
+    restart: unless-stopped
     command: ["mini", "-dir=/data", "-webdav=false", "-admin.ui=false"]
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?Set it in .env}
@@ -40,6 +42,7 @@ services:
     # The queue. It holds short messages that say "parse this document".
     # The job table in PostgreSQL is the real record, so losing Redis loses no work.
     image: redis:8
+    restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -51,6 +54,7 @@ services:
   qdrant:
     # Finds chunks by meaning. It can be rebuilt from PostgreSQL at any time.
     image: qdrant/qdrant:v1.21.0
+    restart: unless-stopped
     environment:
       # Web pages open in your browser may not talk to it.
       QDRANT__SERVICE__ENABLE_CORS: "false"

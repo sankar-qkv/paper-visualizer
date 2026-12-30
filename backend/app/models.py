@@ -93,6 +93,26 @@ class Job(CommonColumns, Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Counter(CommonColumns, Base):
+    """How often something was done since started_at. See limits.py."""
+
+    __tablename__ = "counters"
+
+    name: Mapped[str] = mapped_column(String(100), unique=True)  # what is counted, and for whom
+    count: Mapped[int]
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Leftover(CommonColumns, Base):
+    """Something outside PostgreSQL that must still be deleted. See leftovers.py."""
+
+    __tablename__ = "leftovers"
+    __table_args__ = (CheckConstraint("kind IN ('file', 'vectors')", name="kind_valid"),)
+
+    kind: Mapped[str] = mapped_column(String(20))
+    target: Mapped[str] = mapped_column(Text)  # the key of a file, or the id of a document
+
+
 class Chunk(CommonColumns, Base):
     """A small piece of one document. Its owner is the document's owner."""
 

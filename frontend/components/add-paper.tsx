@@ -79,12 +79,23 @@ export function AddPaper({ onAdded }: { onAdded: (paper: Paper, isNew: boolean) 
   }, [hasFile]);
 
   return (
-    <section
-      aria-label="Add a paper"
-      className={`mt-6 rounded-xl border-2 border-dashed p-5 ${dragging ? "border-pen bg-sheet" : "border-line"}`}
-    >
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <div className="flex items-center gap-3">
+    <section aria-label="Add a paper" className="mt-6">
+      <div className={`field-group flex flex-wrap gap-1.5 ${dragging ? "border-link bg-raised" : ""}`}>
+        <form className="contents" onSubmit={addFromArxiv}>
+          <input
+            className="basis-full sm:flex-1 sm:basis-0"
+            name="arxiv_id"
+            aria-label="arXiv link or number"
+            placeholder="arXiv link or number, like 1706.03762"
+            maxLength={200}
+            autoComplete="off"
+            required
+          />
+          <button className="button-quiet font-semibold text-ink max-sm:flex-1" disabled={busy !== null}>
+            {busy === "arxiv" ? "Importing…" : "Import"}
+          </button>
+        </form>
+        <div className="grid max-sm:flex-1">
           <input
             ref={input}
             id="pdf"
@@ -96,30 +107,16 @@ export function AddPaper({ onAdded }: { onAdded: (paper: Paper, isNew: boolean) 
           />
           <label
             htmlFor="pdf"
-            className="button shrink-0 cursor-pointer whitespace-nowrap peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-pen peer-disabled:opacity-60"
+            className="button cursor-pointer text-center whitespace-nowrap peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-link peer-disabled:opacity-55"
           >
             {busy === "file" ? "Uploading…" : "Choose a PDF"}
           </label>
-          <span className="text-sm text-soft">
-            <span className="max-sm:hidden">or drop it here, </span>up to 50 MB
-          </span>
         </div>
-        <form className="flex min-w-64 flex-1 gap-2" onSubmit={addFromArxiv}>
-          <input
-            className="field min-w-0 flex-1"
-            name="arxiv_id"
-            aria-label="arXiv link or number"
-            placeholder="arXiv link or number, like 1706.03762"
-            maxLength={200}
-            autoComplete="off"
-            required
-          />
-          <button className="button-quiet shrink-0" disabled={busy !== null}>
-            {busy === "arxiv" ? "Importing…" : "Import"}
-          </button>
-        </form>
       </div>
-      <p role="status" className={`text-sm ${message ? "mt-4" : ""} ${message?.isError ? "text-wrong" : "text-soft"}`}>
+      <p className="mt-2.5 text-sm text-soft">
+        {dragging ? "Let go to add this PDF." : <><span className="max-sm:hidden">You can also drop a PDF anywhere on this page. </span>Up to 50 MB.</>}
+      </p>
+      <p role="status" className={`text-sm ${message ? "mt-3" : ""} ${message?.isError ? "text-wrong" : ""}`}>
         {message?.text}
       </p>
     </section>

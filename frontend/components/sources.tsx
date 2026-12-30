@@ -8,7 +8,7 @@ type Props = { citation: Citation; onShow: OnShow };
 export function SourceButton({ citation, onShow }: Props) {
   return (
     <button
-      className="mx-0.5 rounded bg-highlight px-1.5 text-sm font-medium hover:brightness-95"
+      className="from-paper mx-0.5 rounded px-1.5 py-0.5 align-[0.08em] font-sans text-xs leading-none font-semibold transition-shadow hover:shadow-[0_0_0_3px_rgb(244_215_88/0.3)]"
       aria-label={`Show source ${citation.number} in the paper`}
       onClick={() => onShow(citation)}
     >
@@ -29,19 +29,18 @@ export function Sources({ numbers, citations, onShow }: { numbers: number[]; cit
 export function SourceList({ citations, onShow }: { citations: Citation[]; onShow: OnShow }) {
   if (citations.length === 0) return null;
   return (
-    <ol className="grid gap-2">
+    <ol className="-mx-3 grid gap-1">
       {citations.map((citation) => (
         <li key={citation.number}>
           <button
-            className="w-full rounded-md border border-line px-3 py-2 text-left text-sm hover:border-soft"
+            className="grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-raised"
             onClick={() => onShow(citation)}
           >
-            <span className="font-medium">
-              {citation.number}. {place(citation)}
+            <span className="from-paper mt-0.5 self-start rounded px-1.5 py-1 text-xs leading-none font-semibold">
+              {citation.number}
             </span>
-            <span className="mt-1 line-clamp-3 font-serif wrap-anywhere">
-              <span className="from-paper">{citation.quote}</span>
-            </span>
+            <span className="text-sm text-soft">{place(citation)}</span>
+            <q className="col-start-2 mt-0.5 line-clamp-3 font-serif leading-normal wrap-anywhere">{citation.quote}</q>
           </button>
         </li>
       ))}

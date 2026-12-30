@@ -1,32 +1,33 @@
 import logging
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
 from typing import Annotated, BinaryIO
 from urllib.parse import quote
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app import embeddings, storage, vectors
+from app import embeddings, limits, storage, vectors
 from app.answers import answer_question
 from app.auth import CurrentUser
 from app.database import get_db
+from app.jobs import reset
+from app.leftovers import clean_up
 from app.llm import LlmUnavailable
-from app.models import Chunk, Document, Explanation, Job, Video
+from app.models import Chunk, Document, Explanation, Job, Leftover, Video
 from app.pdf import InvalidPdf, check_pdf, clean_title, hash_file
 from app.schemas import (
     AnswerResponse,
     AskRequest,
     ChunkList,
+    ChunkResponse,
     DocumentList,
     DocumentResponse,
     DocumentUpdate,
-    SearchHit,
     SearchRequest,
 )
 from app.search import search_paper
@@ -34,8 +35,6 @@ from app.worker import queue_parse
 
 logger = logging.getLogger(__name__)
 
-# A job running for longer than this was probably cut off, so its owner may start it again.
-STUCK_AFTER = timedelta(minutes=10)
 # How many chunks the LLM reads for one answer.
 ANSWER_CHUNKS = 8
 
@@ -108,6 +107,7 @@ def save_document(
     if existing := db.scalar(same_file):
         return reuse(existing)
 
+    limits.check_daily(db, owner_id, "papers")
     # The file goes first. A document must never point to a file that is not there.
     key = f"documents/{uuid.uuid4()}.pdf"
     try:
@@ -133,6 +133,7 @@ def save_document(
             idempotency_key=parse_key(document.id),
         )
         db.add(job)
+        limits.count_daily(db, owner_id, "papers")
         db.commit()
     except Exception as error:
         db.rollback()
@@ -233,7 +234,7 @@ def rename_document(document: OwnedDocument, data: DocumentUpdate, db: Annotated
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_db)]):
+def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_db)], after: BackgroundTasks):
     document_id = document.id
     # The worker locks the document before it saves a video, so after this no new video can appear.
     document = db.get(Document, document_id, with_for_update=True, populate_existing=True)
@@ -241,24 +242,12 @@ def delete_document(document: OwnedDocument, db: Annotated[Session, Depends(get_
         return
     of_this_paper = select(Video).join(Explanation).where(Explanation.document_id == document_id)
     videos = [video.storage_key for video in db.scalars(of_this_paper)]
-    key = document.storage_key
-    # Prepare the row's removal, remove the vectors and the file, then make it final.
-    # If something fails, the document is still there and the owner can try again.
+    db.add_all(Leftover(kind="file", target=key) for key in (document.storage_key, *videos))
+    db.add(Leftover(kind="vectors", target=str(document_id)))
     db.delete(document)
-    db.flush()
-    try:
-        # Vectors first: they can be made again from the file, but the file cannot be made again.
-        vectors.delete_vectors(document_id)
-    except vectors.VectorsUnavailable:
-        db.rollback()
-        raise search_unavailable() from None
-    try:
-        for file in (*videos, key):  # the PDF last, because the others can be made again
-            storage.delete_file(file)
-    except (BotoCoreError, ClientError):
-        db.rollback()
-        raise storage_unavailable("delete") from None
     db.commit()
+    # Runs after the answer is sent. If a service is off, the caretaker does it later.
+    after.add_task(clean_up)
 
 
 @router.get("/{document_id}/chunks", response_model=ChunkList)
@@ -287,18 +276,18 @@ def process_document(document: OwnedDocument, db: Annotated[Session, Depends(get
     if job is None:  # added before background work existed
         job = Job(owner_id=document.owner_id, document_id=document.id, job_type="parse_pdf", idempotency_key=key)
         db.add(job)
-    elif job.status == "running" and job.started_at > datetime.now(timezone.utc) - STUCK_AFTER:
+    elif job.status == "running":
         raise HTTPException(status.HTTP_409_CONFLICT, "This paper is being read right now")
 
-    job.status, job.attempts = "queued", 0
-    job.error_category = job.error_message = job.completed_at = None
+    limits.count_daily(db, document.owner_id, "papers")  # reading it again is the same work
+    reset(job)
     document.status, document.failure_reason = "uploaded", None
     db.commit()
     queue_parse(job.id)
     return document
 
 
-def find_chunks(db: Session, document: Document, question: str, limit: int) -> list[SearchHit]:
+def find_chunks(db: Session, document: Document, question: str, limit: int) -> list[ChunkResponse]:
     if document.status != "ready":
         raise HTTPException(status.HTTP_409_CONFLICT, "This paper is not ready to search yet")
     try:
@@ -309,12 +298,11 @@ def find_chunks(db: Session, document: Document, question: str, limit: int) -> l
 
 def answer_from_paper(db: Session, document: Document, question: str) -> AnswerResponse:
     """Holds no database connection while the LLM writes."""
-    hits = find_chunks(db, document, question, ANSWER_CHUNKS)
-    return answer_question(question, [hit.chunk for hit in hits])
+    return answer_question(question, find_chunks(db, document, question, ANSWER_CHUNKS))
 
 
 # POST, not GET, so that private questions do not end up in web addresses and logs.
-@router.post("/{document_id}/search", response_model=list[SearchHit])
+@router.post("/{document_id}/search", response_model=list[ChunkResponse])
 def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[Session, Depends(get_db)]):
     """Find the parts of this paper that best match the question, by meaning and by words."""
     return find_chunks(db, document, data.question, data.limit)
@@ -324,6 +312,7 @@ def search_document(document: OwnedDocument, data: SearchRequest, db: Annotated[
 def ask_document(document: OwnedDocument, data: AskRequest, db: Annotated[Session, Depends(get_db)]):
     """Answer a question from this paper, with citations that were checked against its text."""
     try:
-        return answer_from_paper(db, document, data.question)
+        with limits.one_question(db, document.owner_id):
+            return answer_from_paper(db, document, data.question)
     except LlmUnavailable as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None

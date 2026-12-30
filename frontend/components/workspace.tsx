@@ -2,11 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { Children, type ReactNode, useEffect, useState } from "react";
 
 import { ChatPanel } from "@/components/chat-panel";
 import { LessonsPanel } from "@/components/lessons-panel";
 import { OverviewPanel } from "@/components/overview-panel";
+import { rememberPaper } from "@/lib/last-paper";
 import type { Analysis, Chat, ChatInfo, Citation, LessonInfo, Paper } from "@/lib/types";
 import { useLessons } from "@/lib/use-lessons";
 
@@ -27,6 +28,8 @@ export function Workspace({ paper, chats, latest, analysis, lessons: firstLesson
   const [onPaper, setOnPaper] = useState(false); // on a phone, the paper is a tab too
   const lessons = useLessons(paper.id, firstLessons);
   const router = useRouter();
+
+  useEffect(() => rememberPaper(paper.id), [paper.id]);
 
   // Until the paper is ready, ask the server again every few seconds.
   const waiting = paper.status === "uploaded" || paper.status === "processing";
@@ -50,27 +53,27 @@ export function Workspace({ paper, chats, latest, analysis, lessons: firstLesson
 
   return (
     <>
-      <div role="group" aria-label="What to show" className="flex shrink-0 border-b border-line bg-sheet md:hidden">
+      <Tabs label="What to show" at={onPaper ? 0 : tabs.findIndex(([name]) => name === tab) + 1} className="mx-4 mb-3 md:hidden">
         <TabButton name="Paper" chosen={onPaper} onClick={() => setOnPaper(true)} />
         {tabs.map(([name, label]) => (
           <TabButton key={name} name={label} chosen={!onPaper && tab === name} onClick={() => choose(name)} />
         ))}
-      </div>
+      </Tabs>
       <main className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,3fr)_minmax(22rem,2fr)]">
         <section aria-label="Paper" className={`min-h-0 min-w-0 ${onPaper ? "" : "max-md:hidden"}`}>
           <PdfViewer url={`/api/documents/${paper.id}/file`} target={target} />
         </section>
         <section
           aria-label="Learn"
-          className={`flex min-h-0 min-w-0 flex-col border-line bg-sheet md:border-l ${onPaper ? "max-md:hidden" : ""}`}
+          className={`flex min-h-0 min-w-0 flex-col bg-desk md:rounded-tl-2xl ${onPaper ? "max-md:hidden" : ""}`}
         >
           {paper.status === "ready" ? (
             <>
-              <div role="group" aria-label="Learn from this paper" className="flex shrink-0 border-b border-line max-md:hidden">
+              <Tabs label="Learn from this paper" at={tabs.findIndex(([name]) => name === tab)} className="mx-4 mt-3.5 max-md:hidden">
                 {tabs.map(([name, label]) => (
                   <TabButton key={name} name={label} chosen={tab === name} onClick={() => choose(name)} />
                 ))}
-              </div>
+              </Tabs>
               {/* All three stay on the page, so nothing that was typed or opened gets lost. */}
               <Panel visible={tab === "overview"}>
                 <OverviewPanel
@@ -110,7 +113,22 @@ export function Workspace({ paper, chats, latest, analysis, lessons: firstLesson
 }
 
 function Panel({ visible, children }: { visible: boolean; children: ReactNode }) {
-  return <div className={`min-h-0 flex-1 overflow-y-auto ${visible ? "" : "hidden"}`}>{children}</div>;
+  return <div className={`min-h-0 flex-1 overflow-y-auto ${visible ? "appear" : "hidden"}`}>{children}</div>;
+}
+
+/** A row of buttons. The light behind them slides to the chosen one. */
+function Tabs({ label, at, className, children }: { label: string; at: number; className: string; children: ReactNode }) {
+  const count = Children.count(children);
+  return (
+    <div role="group" aria-label={label} className={`relative flex shrink-0 rounded-xl bg-room p-1 ${className}`}>
+      <span
+        aria-hidden
+        className="absolute inset-y-1 left-1 rounded-lg bg-raised transition-transform duration-400 ease-smooth"
+        style={{ width: `calc((100% - 0.5rem) / ${count})`, transform: `translateX(${at * 100}%)` }}
+      />
+      {children}
+    </div>
+  );
 }
 
 function TabButton({ name, chosen, onClick }: { name: string; chosen: boolean; onClick: () => void }) {
@@ -118,7 +136,7 @@ function TabButton({ name, chosen, onClick }: { name: string; chosen: boolean; o
     <button
       aria-pressed={chosen}
       onClick={onClick}
-      className={`flex-1 border-b-2 py-2.5 text-sm ${chosen ? "border-pen font-medium" : "border-transparent text-soft"}`}
+      className={`relative flex-1 basis-0 rounded-lg py-2 text-sm transition-colors ${chosen ? "font-medium" : "text-soft hover:text-ink"}`}
     >
       {name}
     </button>

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import limits
 from app.analyst import MAX_TOKENS
 from app.database import get_db
 from app.documents import OwnedDocument
@@ -61,6 +62,7 @@ def start_analysis(document: OwnedDocument, db: Database):
     elif on_its_way(job):
         return show(db, document)  # already on its way
 
+    limits.count_daily(db, document.owner_id, "overviews")
     reset(job)
     db.flush()
     # Prepared before the job is sent, because the paper could be deleted right after.

@@ -18,7 +18,8 @@ export function Progress({ status, text, lateText = "Gemini may be busy, or the 
   }, [status]);
   return (
     <div role="status">
-      <p className="text-soft motion-safe:animate-pulse">{status === "queued" ? "Waiting for its turn…" : text}</p>
+      <p>{status === "queued" ? "Waiting for its turn…" : text}</p>
+      <span className="working mt-3" />
       {late && <p className="mt-2 text-sm text-soft">This takes longer than usual. {lateText}</p>}
     </div>
   );

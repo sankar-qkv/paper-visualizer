@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import llm
+from app import limits, llm
 from app.auth import CurrentUser
 from app.database import get_db
 from app.documents import answer_from_paper, get_owned_document
@@ -104,14 +104,15 @@ def ask_in_conversation(conversation: OwnedConversation, data: AskRequest, user:
         raise HTTPException(status.HTTP_409_CONFLICT, "This paper is not ready to search yet")
     latest = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.position.desc())
     history = [{"role": m.role, "text": m.content} for m in reversed(db.scalars(latest.limit(HISTORY)).all())]
-    db.commit()  # hold no database connection while the LLM works
 
     try:
-        # The first question has nothing to refer to, so it is searched for as it is.
-        full_question = llm.rewrite_question(data.question, history) if history else data.question
-        # Read again, because the paper may have been deleted in the meantime.
-        document = get_owned_document(document_id, user, db)
-        answer = answer_from_paper(db, document, full_question)
+        # This also commits, so no database connection is held while the LLM works.
+        with limits.one_question(db, user.id):
+            # The first question has nothing to refer to, so it is searched for as it is.
+            full_question = llm.rewrite_question(data.question, history) if history else data.question
+            # Read again, because the paper may have been deleted in the meantime.
+            document = get_owned_document(document_id, user, db)
+            answer = answer_from_paper(db, document, full_question)
     except llm.LlmUnavailable as error:
         # Nothing was saved, so the chat never holds a question without its answer.
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error)) from None

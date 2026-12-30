@@ -30,7 +30,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function PaperPage({ params }: Props) {
   const paper = await loadPaper((await params).id);
-  const user = await requireUser();
   const [chats, analysis, lessons] = await Promise.all([
     load<ChatList>(`conversations?limit=100&document_id=${paper.id}`),
     load<Analysis>(`documents/${paper.id}/analysis`),
@@ -39,7 +38,7 @@ export default async function PaperPage({ params }: Props) {
   const latest = chats.items[0] ? await load<Chat>(`conversations/${chats.items[0].id}?limit=200`) : null;
   return (
     <div className="flex h-dvh flex-col">
-      <Header email={user.email} title={paper.title} />
+      <Header title={paper.title} />
       <Workspace paper={paper} chats={chats.items} latest={latest} analysis={analysis} lessons={lessons.items} />
     </div>
   );
