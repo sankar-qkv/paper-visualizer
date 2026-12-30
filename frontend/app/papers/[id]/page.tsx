@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+
+import { Header } from "@/components/header";
+import { Workspace } from "@/components/workspace";
+import { callApi, requireUser } from "@/lib/server";
+import type { Chat, ChatList, Paper } from "@/lib/types";
+
+type Props = { params: Promise<{ id: string }> };
+
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+async function load<T>(path: string): Promise<T> {
+  const response = await callApi(path);
+  if (response.status === 404) notFound(); // also when the paper belongs to someone else
+  if (!response.ok) throw new Error(`The API answered ${response.status}`);
+  return response.json();
+}
+
+const loadPaper = cache(async (id: string) => {
+  await requireUser();
+  if (!ID.test(id)) notFound();
+  return load<Paper>(`documents/${id}`);
+});
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  return { title: (await loadPaper((await params).id)).title };
+}
+
+export default async function PaperPage({ params }: Props) {
+  const paper = await loadPaper((await params).id);
+  const user = await requireUser();
+  const chats = await load<ChatList>(`conversations?limit=100&document_id=${paper.id}`);
+  const latest = chats.items[0] ? await load<Chat>(`conversations/${chats.items[0].id}?limit=200`) : null;
+  return (
+    <div className="flex h-dvh flex-col">
+      <Header email={user.email} title={paper.title} />
+      <Workspace paper={paper} chats={chats.items} latest={latest} />
+    </div>
+  );
+}

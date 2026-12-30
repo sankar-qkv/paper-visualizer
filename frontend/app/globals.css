@@ -11,6 +11,7 @@
   --color-pen-dark: #173da8;
   --color-highlight: #ffe66b;
   --color-wrong: #b3261e;
+  --color-done: #1b7f4b;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
 }
@@ -32,4 +33,39 @@
   }
   .field { @apply w-full rounded-md border border-line bg-sheet px-3 py-2.5; }
   .from-paper { background: linear-gradient(transparent 12%, var(--color-highlight) 12% 88%, transparent 88%); }
+}
+
+/* The invisible text over a PDF page, so words can be selected and marked. Taken from the styles of PDF.js. */
+@layer components {
+  .pdf-text {
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    line-height: 1;
+    text-align: initial;
+    text-size-adjust: none;
+    transform-origin: 0 0;
+
+    & :is(span, br) {
+      position: absolute;
+      color: transparent;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0 0;
+    }
+    & > :not(.markedContent),
+    & .markedContent span:not(.markedContent) {
+      --font-height: 0;
+      --scale-x: 1;
+      --rotate: 0deg;
+      font-size: calc(var(--text-scale-factor) * var(--font-height));
+      transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+    }
+    & .markedContent { display: contents; }
+  }
 }

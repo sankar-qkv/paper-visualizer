@@ -1,20 +1,18 @@
-import { SignOut } from "@/components/sign-out";
-import { requireUser } from "@/lib/server";
+import { Header } from "@/components/header";
+import { Library } from "@/components/library";
+import { callApi, requireUser } from "@/lib/server";
+import type { PaperList } from "@/lib/types";
 
 export default async function LibraryPage() {
   const user = await requireUser();
+  const response = await callApi("documents");
+  if (!response.ok) throw new Error(`The API answered ${response.status}`);
+  const papers: PaperList = await response.json();
   return (
     <>
-      <header className="border-b border-line bg-sheet">
-        <div className="mx-auto flex max-w-5xl items-center gap-4 px-6 py-3">
-          <span className="font-serif text-xl font-semibold">PaperMotion</span>
-          <span className="ml-auto truncate text-sm text-soft">{user.email}</span>
-          <SignOut />
-        </div>
-      </header>
-      <main className="mx-auto max-w-5xl px-6 py-12">
-        <h1 className="text-3xl">Your papers</h1>
-        <p className="mt-3 text-soft">Your library comes here in the next step.</p>
+      <Header email={user.email} />
+      <main className="mx-auto max-w-5xl px-6 py-10">
+        <Library first={papers} />
       </main>
     </>
   );
